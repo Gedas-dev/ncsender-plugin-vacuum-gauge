@@ -13,11 +13,13 @@
  * The LED shows the zone: green / yellow / red. Blue = connecting to WiFi.
  * Blinking white = setup mode (see below).
  *
- * WiFi, two ways:
- *   1. Type the name and password below and upload. Or
- *   2. Leave them as they are. The gauge then starts its own WiFi network
+ * WiFi, three ways:
+ *   1. Web flasher: type the WiFi on the flasher page; it is written to the
+ *      gauge together with the firmware. Or
+ *   2. Type the name and password below and upload from Arduino. Or
+ *   3. Leave everything empty. The gauge then starts its own WiFi network
  *      "VacGauge-Setup". Join it with a phone, and a page opens where you
- *      pick your WiFi and type the password. This is what the web flasher uses.
+ *      pick your WiFi and type the password.
  * To start over, hold the ATOM's button for 5 seconds: the saved WiFi is
  * erased and setup mode starts again.
  *
@@ -30,8 +32,9 @@
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <esp_partition.h>
 
-#define FW_VERSION "1.3"
+#define FW_VERSION "1.4"
 
 // ---------------- settings you change ----------------
 // Leave the WiFi lines as they are to set WiFi from a phone (setup mode).
@@ -204,6 +207,65 @@ async function z(){const r=await fetch('/api/zero',{method:'POST'});const j=awai
 setInterval(t,500);t();
 </script></body></html>)HTML";
 
+// ---------------- WiFi settings written by the web flasher ----------------
+//
+// The flasher page writes a small block at the start of the unused "spiffs"
+// data partition:
+//   "VGCFG1\0\0"  8 bytes
+//   id             4 bytes, a random number, new for every flash
+//   3 texts        WiFi name, password, fixed address: 1 length byte + the text
+//   checksum       4 bytes, CRC-32 of everything before it
+// It is copied into the saved settings once per id, so settings changed later
+// from the phone page are not overwritten at the next power-on.
+
+uint32_t vgCrc32(const uint8_t* data, size_t len) {
+  uint32_t crc = 0xFFFFFFFF;
+  for (size_t i = 0; i < len; i++) {
+    crc ^= data[i];
+    for (int b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320 & (uint32_t)(-(int32_t)(crc & 1)));
+  }
+  return ~crc;
+}
+
+// Reads the block. Returns false if there is none or it is damaged.
+bool vgParseFlashed(const uint8_t* buf, size_t size, uint32_t* id, String* ssid, String* pass, String* ip) {
+  static const uint8_t MAGIC[8] = { 'V', 'G', 'C', 'F', 'G', '1', 0, 0 };
+  if (size < 19 || memcmp(buf, MAGIC, 8) != 0) return false;
+  size_t pos = 12;
+  String* out[3] = { ssid, pass, ip };
+  const size_t maxLen[3] = { 32, 64, 15 };
+  for (int f = 0; f < 3; f++) {
+    if (pos + 1 > size) return false;
+    size_t len = buf[pos++];
+    if (len > maxLen[f] || pos + len + 4 > size) return false;
+    *out[f] = "";
+    for (size_t i = 0; i < len; i++) *out[f] += (char)buf[pos + i];
+    pos += len;
+  }
+  uint32_t want = (uint32_t)buf[pos] | ((uint32_t)buf[pos + 1] << 8) | ((uint32_t)buf[pos + 2] << 16) | ((uint32_t)buf[pos + 3] << 24);
+  if (vgCrc32(buf, pos) != want) return false;
+  *id = (uint32_t)buf[8] | ((uint32_t)buf[9] << 8) | ((uint32_t)buf[10] << 16) | ((uint32_t)buf[11] << 24);
+  return ssid->length() > 0;
+}
+
+// Copies new settings from the flasher into the saved settings.
+void importFlashedSettings() {
+  const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, NULL);
+  if (!part) return;
+  static uint8_t buf[160];
+  if (esp_partition_read(part, 0, buf, sizeof(buf)) != ESP_OK) return;
+  uint32_t id = 0;
+  String ssid, pass, ip;
+  if (!vgParseFlashed(buf, sizeof(buf), &id, &ssid, &pass, &ip)) return;
+  if (prefs.getBool("cfgset", false) && prefs.getUInt("cfgid", 0) == id) return;   // already taken over
+  prefs.putString("ssid", ssid);
+  prefs.putString("pass", pass);
+  prefs.putString("ip", ip);
+  prefs.putUInt("cfgid", id);
+  prefs.putBool("cfgset", true);
+  Serial.printf("WiFi settings from the flasher saved (network \"%s\").\n", ssid.c_str());
+}
+
 // ---------------- setup mode: choose the WiFi from a phone ----------------
 
 String htmlEscape(const String& in) {
@@ -369,7 +431,10 @@ void setup() {
   pinMode(PIN_BUTTON, INPUT);
   bootMs = millis();
 
-  // WiFi typed into this file wins. Otherwise use what the setup page saved.
+  importFlashedSettings();
+
+  // WiFi typed into this file wins. Otherwise use the saved settings (from
+  // the web flasher or the phone setup page).
   bool typedIn = strcmp(WIFI_SSID, "YOUR_WIFI_NAME") != 0 && WIFI_SSID[0] != 0;
   wifiSsid = typedIn ? String(WIFI_SSID) : prefs.getString("ssid", "");
   wifiPass = typedIn ? String(WIFI_PASSWORD) : prefs.getString("pass", "");

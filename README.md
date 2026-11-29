@@ -31,22 +31,24 @@ Pin it and it stays on the main screen of every device, also after a restart and
 
 ### Flash the ATOM from your browser (no Arduino)
 
-Open the **[Vacuum Gauge Flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/)** in Chrome or Edge on a computer.
+**[Open the Vacuum Gauge Flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)** in Chrome or Edge on a computer.
 
 1. Connect the ATOM Lite with a USB-C data cable.
-2. Click **Connect**, pick the ATOM's port, then click **Flash firmware**. It takes about two minutes.
-3. The ATOM's light blinks white. On a phone, join the WiFi network `VacGauge-Setup`. A setup page opens (or open `http://192.168.4.1`).
-4. Choose your WiFi, type the password, and tap **Save and connect**. You can also set a fixed address there.
+2. Type your WiFi name and password on the page. A fixed address is optional.
+3. Click **Connect**, pick the ATOM's port, then click **Flash firmware**. It takes about two minutes.
+4. The ATOM joins your WiFi. Its light shows green, yellow or red for the vacuum.
 
-To change the WiFi later, hold the ATOM's button for 5 seconds and repeat steps 3 and 4.
+The WiFi settings are written to the ATOM with the firmware. They stay in your browser and are not sent anywhere else.
 
-Prefer Arduino? Open [`firmware/VacGauge/VacGauge.ino`](firmware/VacGauge/VacGauge.ino), select board **M5Atom**, and upload. You can type the WiFi name and password at the top, or leave them and use the phone setup.
+No WiFi typed, or the light blinks white? The ATOM has started its own network `VacGauge-Setup`. Join it with a phone and set the WiFi on the page that opens (or open `http://192.168.4.1`). To erase the saved WiFi, hold the ATOM's button for 5 seconds.
+
+Prefer Arduino? Open [`firmware/VacGauge/VacGauge.ino`](firmware/VacGauge/VacGauge.ino), select board **M5Atom**, type the WiFi name and password at the top, and upload.
 
 ### Use the IP address, not the name
 
 Put the ATOM's IP address in **Gauge address**, for example `192.168.1.50`. The name `vac-gauge.local` has to be looked up again every few minutes, and on Windows that lookup can stall and drop the reading to NO SIGNAL for a few seconds.
 
-To keep the address from changing, set a fixed one: type it in **Fixed address** on the gauge's setup page, or put it in `STATIC_IP` at the top of `VacGauge.ino` and upload. The gauge takes the gateway and network mask from the router. Pick an address no other device uses, or reserve it in the router.
+To keep the address from changing, set a fixed one: type it in **Fixed address** on the flasher page, or put it in `STATIC_IP` at the top of `VacGauge.ino` and upload. The gauge takes the gateway and network mask from the router. Pick an address no other device uses, or reserve it in the router.
 
 Full steps with pictures: [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
 

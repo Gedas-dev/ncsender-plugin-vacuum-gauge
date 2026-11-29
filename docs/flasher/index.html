@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vacuum Gauge Flasher</title>
+<meta name="description" content="Flash the Vacuum Gauge firmware to an M5Stack ATOM Lite from your browser. No Arduino needed.">
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --text: #17202a; --muted: #5d6b78; --line: #d9dee4;
+    --accent: #1f7a3d; --accent-text: #ffffff; --warn-bg: #fff6dd; --warn-line: #e3b93c;
+    --info-bg: #e9f2fd; --info-line: #6ea3e0; --bad: #c0362c; --log-bg: #10161d; --log-text: #c9d4de;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10161d; --card: #18212b; --text: #eef2f5; --muted: #9aa7b3; --line: #2c3946;
+      --accent: #3fb950; --accent-text: #08130c; --warn-bg: #2f2710; --warn-line: #8a6d1a;
+      --info-bg: #14263a; --info-line: #2f5f93; --bad: #ff7b72; --log-bg: #0a0f14; --log-text: #c9d4de;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 30px; margin: 0 0 8px; }
+  h2 { font-size: 20px; margin: 36px 0 10px; }
+  p { margin: 0 0 12px; }
+  a { color: inherit; }
+  .lead { color: var(--muted); margin-bottom: 20px; }
+  .note { border: 1px solid var(--info-line); background: var(--info-bg); border-radius: 10px; padding: 12px 14px; margin: 12px 0; }
+  .note.warn { border-color: var(--warn-line); background: var(--warn-bg); }
+  .note b:first-child { display: block; margin-bottom: 2px; }
+  ol { padding-left: 22px; margin: 0 0 12px; }
+  li { margin-bottom: 6px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin: 14px 0; }
+  .fw { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .badge { font-weight: 700; font-size: 18px; }
+  .tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--accent); color: var(--accent-text); }
+  .fw small { flex-basis: 100%; color: var(--muted); font-size: 14px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+  button { font: inherit; font-weight: 700; padding: 11px 20px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 16px 0 0; font-size: 15px; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  #status.bad { color: var(--bad); font-weight: 700; }
+  #status.good { color: var(--accent); font-weight: 700; }
+  .bar { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; margin: 16px 0 4px; }
+  .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
+  #progress-text { font-size: 14px; color: var(--muted); }
+  #done { display: none; }
+  pre { background: var(--log-bg); color: var(--log-text); border-radius: 10px; padding: 12px; margin: 14px 0 0; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; height: 170px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  footer { margin-top: 40px; color: var(--muted); font-size: 14px; }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-weight: 700; margin-bottom: 6px; }
+  .field .opt { font-weight: 400; color: var(--muted); }
+  .field small, .hint { display: block; color: var(--muted); font-size: 14px; margin-top: 5px; }
+  .field input { width: 100%; font: inherit; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .field .row { display: flex; gap: 8px; }
+  .field .row input { flex: 1; min-width: 0; }
+  .field .row button { font-weight: 400; padding: 10px 14px; }
+  .problem { color: var(--bad); font-weight: 700; margin-bottom: 10px; }
+  code { white-space: nowrap; font: 14px ui-monospace, Menlo, Consolas, monospace; background: var(--line); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Vacuum Gauge Flasher</h1>
+  <p class="lead">Put the Vacuum Gauge firmware on an M5Stack ATOM Lite straight from this page, with a USB cable. You do not need Arduino.</p>
+
+  <div class="note warn" id="no-serial" hidden>
+    <b>This browser cannot flash</b>
+    Open this page in <a href="https://www.google.com/chrome/">Chrome</a> or <a href="https://www.microsoft.com/edge">Edge</a> on a computer (Windows, Mac or Linux). Phones, tablets, Safari and Firefox do not work.
+  </div>
+
+  <div class="note warn">
+    <b>For the M5Stack ATOM Lite only</b>
+    This firmware is made for the ATOM Lite (ESP32). Do not flash it to another board. The page checks the chip and refuses a different one.
+  </div>
+
+  <div class="note">
+    <b>Updating keeps your settings</b>
+    Flashing again keeps the sensor zero. It also keeps the saved WiFi, unless you type new WiFi settings below.
+  </div>
+
+  <h2>1. Plug in the ATOM</h2>
+  <ol>
+    <li>Connect the ATOM Lite to this computer with a USB-C <b>data</b> cable. Some cables only charge and will not work.</li>
+    <li>Close any program that uses the ATOM's port, such as the Arduino IDE serial monitor.</li>
+  </ol>
+
+  <h2>2. WiFi settings</h2>
+  <p>Type the WiFi the gauge should join. The settings are written to the ATOM together with the firmware. They stay in this browser and are not sent anywhere else.</p>
+  <div class="card">
+    <div class="field">
+      <label for="ssid">WiFi name</label>
+      <input id="ssid" type="text" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <small>Exactly as on your router, capital letters included. The network must be 2.4 GHz.</small>
+    </div>
+    <div class="field">
+      <label for="pass">WiFi password</label>
+      <div class="row">
+        <input id="pass" type="password" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <button id="show-pass" type="button" aria-pressed="false">Show</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="ip">Fixed address <span class="opt">(optional)</span></label>
+      <input id="ip" type="text" inputmode="decimal" maxlength="15" placeholder="192.168.1.50" autocomplete="off" spellcheck="false">
+      <small>The gauge always uses this address. Pick one that no other device uses. Leave empty and the router chooses.</small>
+    </div>
+    <div id="settings-problem" class="problem" role="alert" hidden></div>
+    <small class="hint">No WiFi typed here? Leave all three empty. After flashing you set the WiFi from a phone instead (see step 4).</small>
+  </div>
+
+  <h2>3. Flash</h2>
+  <div class="card">
+    <div class="fw">
+      <span class="badge" id="fw-version">v&hellip;</span><span class="tag">Latest</span>
+      <small>Vacuum Gauge firmware for the M5Stack ATOM Lite with the Tube Pressure Unit (U130).</small>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="buttons">
+      <button id="connect" type="button" class="primary">Connect</button>
+      <button id="flash" type="button" disabled>Flash firmware</button>
+    </div>
+    <dl class="facts">
+      <dt>Status</dt><dd id="status">Disconnected</dd>
+      <dt>Chip</dt><dd id="chip">&mdash;</dd>
+      <dt>MAC</dt><dd id="mac">&mdash;</dd>
+    </dl>
+    <div class="bar" aria-hidden="true"><span id="bar"></span></div>
+    <div id="progress-text" role="status" aria-live="polite">Not started</div>
+    <pre id="log" aria-label="Flasher log"></pre>
+  </div>
+
+  <p>Click <b>Connect</b> and pick the ATOM's port in the list. It is usually named <i>USB Serial</i>, <i>CH9102</i> or <i>CP210x</i>. Then click <b>Flash firmware</b> and wait about two minutes. The button stays grey until the WiFi settings in step 2 are valid or empty. Do not unplug it while it runs.</p>
+  <p>If no port shows up, try another cable. On Windows you may need the <a href="https://docs.m5stack.com/en/download">M5Stack USB driver</a>.</p>
+
+  <div id="done" class="note">
+    <b>Flashing finished</b>
+    The ATOM has restarted. Continue with step 4.
+  </div>
+
+  <h2>4. After flashing</h2>
+  <p><b>If you typed the WiFi in step 2:</b> the ATOM's light blinks blue while it connects. Then it shows green, yellow or red for the vacuum, or blinks purple if no sensor is plugged in. That is all.</p>
+  <p><b>If you left it empty, or the light blinks white:</b> set the WiFi from a phone.</p>
+  <ol>
+    <li>The ATOM has started its own WiFi network named <code>VacGauge-Setup</code>. Join it with a phone.</li>
+    <li>A setup page opens. If it does not, open <code>http://192.168.4.1</code> in the phone's browser.</li>
+    <li>Choose your WiFi, type its password, and tap <b>Save and connect</b>.</li>
+  </ol>
+  <p>The light blinks white about a minute after power-on when the WiFi name or password is wrong. Fix it from the phone, or flash again with the right settings.</p>
+  <p>To erase the saved WiFi, hold the ATOM's button for 5 seconds.</p>
+
+  <h2>5. Use it in ncSender</h2>
+  <p>Install the Vacuum Gauge plugin and open <b>Tools &rarr; Vacuum Gauge</b>. Type the gauge's address into <b>Gauge address</b>: the fixed address from step 2, or <code>vac-gauge.local</code>. A fixed address gives the most reliable connection. Full steps are in the <a href="https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge#readme">README</a>.</p>
+
+  <footer>
+    Part of <a href="https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge">ncsender-plugin-vacuum-gauge</a>. Flashing uses <a href="https://github.com/espressif/esptool-js">esptool-js</a> by Espressif (Apache-2.0).
+  </footer>
+</main>
+
+<script type="module">
+import { ESPLoader, Transport } from './esptool-js-0.7.1.js';
+import { checkSettings, buildSettingsBlock } from './settings-block.js';
+
+const $ = (id) => document.getElementById(id);
+const BAUD = 115200;          // works on every ATOM Lite USB chip
+let transport = null, loader = null, manifest = null, busy = false;
+
+function log(line) {
+  const el = $('log');
+  el.textContent += line + '\n';
+  el.scrollTop = el.scrollHeight;
+}
+const terminal = {
+  clean() { $('log').textContent = ''; },
+  writeLine(data) { log(data); },
+  write(data) { const el = $('log'); el.textContent += data; el.scrollTop = el.scrollHeight; }
+};
+function status(text, kind) {
+  $('status').textContent = text;
+  $('status').className = kind || '';
+}
+function progress(pct, text) {
+  $('bar').style.width = Math.max(0, Math.min(100, pct)) + '%';
+  $('progress-text').textContent = text;
+}
+// The WiFi typed in step 2, and what is wrong with it ('' = fine).
+function settings() {
+  return { ssid: $('ssid').value, pass: $('pass').value, ip: $('ip').value.trim() };
+}
+function settingsProblem() {
+  const s = settings();
+  const problem = checkSettings(s.ssid, s.pass, s.ip);
+  $('settings-problem').textContent = problem;
+  $('settings-problem').hidden = !problem;
+  return problem;
+}
+
+function setButtons() {
+  $('connect').disabled = busy || !('serial' in navigator);
+  $('connect').textContent = loader ? 'Disconnect' : 'Connect';
+  $('flash').disabled = busy || !loader || !manifest || !!settingsProblem();
+  for (const id of ['ssid', 'pass', 'ip']) $(id).disabled = busy;
+  $('flash').className = loader ? 'primary' : '';
+  $('connect').className = loader ? '' : 'primary';
+}
+
+async function disconnect() {
+  try { if (transport) await transport.disconnect(); } catch (e) { /* port already gone */ }
+  transport = null; loader = null;
+  $('chip').textContent = '—'; $('mac').textContent = '—';
+}
+
+async function connect() {
+  busy = true; setButtons();
+  $('done').style.display = 'none';
+  try {
+    const port = await navigator.serial.requestPort();
+    status('Connecting…');
+    transport = new Transport(port, false);
+    loader = new ESPLoader({ transport, baudrate: BAUD, terminal });
+    const description = await loader.main();
+    const family = loader.chip && loader.chip.CHIP_NAME;
+    $('chip').textContent = description;
+    try { $('mac').textContent = await loader.chip.readMac(loader); } catch (e) { $('mac').textContent = 'unknown'; }
+    if (family !== manifest.chip) {
+      status('Wrong board: this is ' + family + ', the firmware is for ' + manifest.chip + ' (ATOM Lite)', 'bad');
+      await disconnect();
+    } else {
+      status('Connected', 'good');
+      progress(0, 'Ready to flash');
+    }
+  } catch (e) {
+    await disconnect();
+    if (e && e.name === 'NotFoundError') status('Disconnected');           // user closed the port list
+    else { status('Could not connect: ' + (e && e.message ? e.message : e), 'bad'); log('Tip: unplug the ATOM, plug it in again, and close other programs that use its port.'); }
+  }
+  busy = false; setButtons();
+}
+
+async function flash() {
+  busy = true; setButtons();
+  $('done').style.display = 'none';
+  try {
+    status('Downloading firmware…');
+    progress(0, 'Preparing… 0%');
+    const files = [];
+    for (const part of manifest.parts) {
+      const res = await fetch(part.path, { cache: 'no-cache' });
+      if (!res.ok) throw new Error('Could not download ' + part.path + ' (HTTP ' + res.status + ')');
+      files.push({ data: new Uint8Array(await res.arrayBuffer()), address: part.address });
+    }
+    // WiFi settings from step 2 go into their own small block after the firmware.
+    const s = settings();
+    if (s.ssid) {
+      files.push({ data: buildSettingsBlock(s.ssid, s.pass, s.ip), address: manifest.settingsAddress });
+      log('WiFi settings for "' + s.ssid + '" will be written with the firmware.');
+    } else {
+      log('No WiFi typed: set it from a phone after flashing (step 4).');
+    }
+    const sizes = files.map((f) => f.data.length);
+    const total = sizes.reduce((a, b) => a + b, 0);
+    status('Flashing… do not unplug');
+    await loader.writeFlash({
+      fileArray: files, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep',
+      eraseAll: false, compress: true,
+      reportProgress(index, written, partTotal) {
+        // "written" counts compressed bytes of this part; scale it to the part's real size
+        let before = 0; for (let i = 0; i < index; i++) before += sizes[i];
+        const pct = (before + sizes[index] * (partTotal ? written / partTotal : 1)) / total * 100;
+        progress(pct, 'Flashing… ' + Math.floor(pct) + '%');
+      }
+    });
+    progress(100, 'Done. 100%');
+    await loader.after('hard_reset');
+    status('Finished. The ATOM has restarted', 'good');
+    $('done').style.display = 'block';
+    await disconnect();
+  } catch (e) {
+    status('Flashing failed: ' + (e && e.message ? e.message : e), 'bad');
+    log('The ATOM is not damaged. Unplug it, plug it in again, click Connect and try again.');
+    await disconnect();
+  }
+  busy = false; setButtons();
+}
+
+$('connect').addEventListener('click', () => { if (loader) { busy = true; disconnect().then(() => { busy = false; status('Disconnected'); setButtons(); }); } else connect(); });
+$('flash').addEventListener('click', flash);
+for (const id of ['ssid', 'pass', 'ip']) $(id).addEventListener('input', setButtons);
+$('show-pass').addEventListener('click', () => {
+  const show = $('pass').type === 'password';
+  $('pass').type = show ? 'text' : 'password';
+  $('show-pass').textContent = show ? 'Hide' : 'Show';
+  $('show-pass').setAttribute('aria-pressed', String(show));
+});
+
+if (!('serial' in navigator)) { $('no-serial').hidden = false; status('This browser cannot flash', 'bad'); }
+else navigator.serial.addEventListener('disconnect', () => { if (!busy && loader) { disconnect().then(() => { status('Disconnected'); setButtons(); }); } });
+
+fetch('manifest.json', { cache: 'no-cache' })
+  .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  .then((m) => { manifest = m; $('fw-version').textContent = 'v' + m.version; setButtons(); })
+  .catch((e) => { status('Could not load the firmware list: ' + e.message, 'bad'); });
+setButtons();
+</script>
+</body>
+</html>
