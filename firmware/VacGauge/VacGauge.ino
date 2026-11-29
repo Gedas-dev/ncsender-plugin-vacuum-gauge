@@ -11,6 +11,15 @@
  *
  * Reading is in inHg, negative under vacuum (example: -18.4).
  * The LED shows the zone: green / yellow / red. Blue = connecting to WiFi.
+ * Blinking white = setup mode (see below).
+ *
+ * WiFi, two ways:
+ *   1. Type the name and password below and upload. Or
+ *   2. Leave them as they are. The gauge then starts its own WiFi network
+ *      "VacGauge-Setup". Join it with a phone, and a page opens where you
+ *      pick your WiFi and type the password. This is what the web flasher uses.
+ * To start over, hold the ATOM's button for 5 seconds: the saved WiFi is
+ * erased and setup mode starts again.
  *
  * Arduino IDE: Boards Manager -> "esp32 by Espressif Systems",
  * then Tools -> Board -> "M5Atom" (or "M5Stack-ATOM"). No extra libraries.
@@ -18,13 +27,18 @@
 
 #include <WiFi.h>
 #include <WebServer.h>
+#include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
 
+#define FW_VERSION "1.3"
+
 // ---------------- settings you change ----------------
+// Leave the WiFi lines as they are to set WiFi from a phone (setup mode).
 const char* WIFI_SSID     = "YOUR_WIFI_NAME";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 const char* HOSTNAME      = "vac-gauge";      // -> http://vac-gauge.local
+const char* SETUP_AP_NAME = "VacGauge-Setup"; // the gauge's own network in setup mode
 
 // Optional fixed address. Leave it empty ("") and the router chooses the address.
 // Put an address here (for example "192.168.1.50") and the gauge always uses it.
@@ -39,6 +53,7 @@ const float LED_YELLOW_AT = -8.0;   // inHg: yellow down to here, red if weaker
 // ATOM Lite pins
 const int PIN_SENSOR = 32;   // Grove white wire (ADC1, works with WiFi on)
 const int PIN_LED    = 27;   // built-in RGB LED
+const int PIN_BUTTON = 39;   // the button under the LED (pressed = LOW)
 const int LED_LEVEL  = 24;   // 0-255, the LED is very bright
 
 // Tube Pressure Unit: 0.1 V = -100 kPa, 1.1 V = atmosphere, 3.1 V = +200 kPa
@@ -47,7 +62,16 @@ const float KPA_AT_ZERO_VOLT = -110.0;
 const float INHG_PER_KPA = 0.2953;
 
 WebServer server(80);
+DNSServer dns;
 Preferences prefs;
+
+// WiFi in use: from the lines above, or saved by the setup page.
+String wifiSsid, wifiPass, fixedIp;
+bool setupMode = false;          // the gauge's own network is on
+unsigned long setupSince = 0;
+unsigned long bootMs = 0;
+unsigned long buttonDownSince = 0;
+unsigned long restartAt = 0;
 
 float zeroOffsetKpa = 0.0;     // stored by /api/zero
 float filteredKpa = 0.0;       // before the zero offset
@@ -104,9 +128,9 @@ void addCors() {
 void applyStaticIp() {
   if (staticIpDone || WiFi.status() != WL_CONNECTED) return;
   staticIpDone = true;
-  if (STATIC_IP[0] == 0) return;
+  if (fixedIp.length() == 0) return;
   IPAddress want;
-  if (!want.fromString(STATIC_IP)) { Serial.println("STATIC_IP is not a valid address - using the router's."); return; }
+  if (!want.fromString(fixedIp)) { Serial.println("STATIC_IP is not a valid address - using the router's."); return; }
   IPAddress gw = WiFi.gatewayIP(), mask = WiFi.subnetMask(), dns = WiFi.dnsIP();
   if (((uint32_t)want & (uint32_t)mask) != ((uint32_t)gw & (uint32_t)mask)) {
     Serial.println("STATIC_IP is not on this network - using the router's address.");
@@ -128,7 +152,7 @@ void handleVacuum() {
   // depend on the .local name being looked up again every few minutes.
   char buf[280];
   snprintf(buf, sizeof(buf),
-    "{\"inHg\":%.2f,\"kPa\":%.2f,\"volts\":%.3f,\"zeroOffsetKpa\":%.2f,\"rssi\":%d,\"uptimeSec\":%lu,\"name\":\"%s\",\"ip\":\"%s\",\"fw\":\"1.2\"}",
+    "{\"inHg\":%.2f,\"kPa\":%.2f,\"volts\":%.3f,\"zeroOffsetKpa\":%.2f,\"rssi\":%d,\"uptimeSec\":%lu,\"name\":\"%s\",\"ip\":\"%s\",\"fw\":\"" FW_VERSION "\"}",
     currentInHg(), currentKpa(), filteredVolts, zeroOffsetKpa, (int)WiFi.RSSI(), millis() / 1000UL, HOSTNAME,
     WiFi.localIP().toString().c_str());
   server.send(200, "application/json", buf);
@@ -180,15 +204,143 @@ async function z(){const r=await fetch('/api/zero',{method:'POST'});const j=awai
 setInterval(t,500);t();
 </script></body></html>)HTML";
 
-void handleRoot() { server.send_P(200, "text/html", PAGE); }
+// ---------------- setup mode: choose the WiFi from a phone ----------------
+
+String htmlEscape(const String& in) {
+  String out;
+  for (unsigned i = 0; i < in.length(); i++) {
+    char c = in[i];
+    if (c == '&') out += "&amp;";
+    else if (c == '<') out += "&lt;";
+    else if (c == '>') out += "&gt;";
+    else if (c == '"') out += "&quot;";
+    else out += c;
+  }
+  return out;
+}
+
+const char SETUP_HEAD[] PROGMEM = R"HTML(<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Vac Gauge setup</title>
+<style>body{font-family:system-ui,sans-serif;background:#121a22;color:#f2f5f8;margin:0;padding:24px 16px;max-width:460px;margin:auto}
+h1{font-size:22px}label{display:block;margin:16px 0 6px;font-weight:600}small{display:block;opacity:.7;font-weight:400;margin-top:2px}
+input,select{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border-radius:8px;border:1px solid #556;background:#1c2630;color:inherit}
+button{margin-top:22px;width:100%;padding:14px;font-size:17px;font-weight:700;border-radius:8px;border:0;background:#3fb950;color:#0b1410}
+p{line-height:1.45}a{color:#8ab4f8}</style></head><body>)HTML";
+
+void handleSetupPage() {
+  String html = FPSTR(SETUP_HEAD);
+  html += "<h1>Vacuum Gauge setup</h1><p>Choose your WiFi. The gauge only works on 2.4 GHz networks.</p>";
+  html += "<form method='post' action='/save'><label for='s'>WiFi name</label><select id='s' name='ssid'>";
+  // Wait for a search that is still running (up to 8 seconds), or start one.
+  int n = WiFi.scanComplete();
+  for (int i = 0; n == WIFI_SCAN_RUNNING && i < 80; i++) { delay(100); n = WiFi.scanComplete(); }
+  if (n < 0) n = WiFi.scanNetworks();
+  String seen = "|";
+  for (int i = 0; i < n; i++) {
+    String name = WiFi.SSID(i);
+    if (name.length() == 0 || seen.indexOf("|" + name + "|") >= 0) continue;
+    seen += name + "|";
+    String e = htmlEscape(name);
+    html += "<option value=\"" + e + "\"" + (name == wifiSsid ? " selected" : "") + ">" + e + "</option>";
+  }
+  html += "<option value=''>Other (type it below)</option></select>";
+  html += "<label for='o'>Other WiFi name<small>Only if yours is not in the list</small></label><input id='o' name='other' autocapitalize='none' autocomplete='off'>";
+  html += "<label for='p'>WiFi password</label><input id='p' name='pass' type='password' autocapitalize='none' autocomplete='off'>";
+  html += "<label for='i'>Fixed address<small>Optional, for example 192.168.1.50. Leave empty and the router chooses.</small></label>";
+  html += "<input id='i' name='ip' inputmode='decimal' autocomplete='off' value=\"" + htmlEscape(fixedIp) + "\">";
+  html += "<button type='submit'>Save and connect</button></form><p><a href='/rescan'>Search for networks again</a></p></body></html>";
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "text/html", html);
+}
+
+void handleRescan() {
+  WiFi.scanDelete();
+  WiFi.scanNetworks();
+  server.sendHeader("Location", "/", true);
+  server.send(302, "text/plain", "");
+}
+
+void handleSave() {
+  String ssid = server.arg("ssid");
+  String other = server.arg("other");
+  other.trim();
+  if (other.length()) ssid = other;
+  String pass = server.arg("pass");
+  String ip = server.arg("ip");
+  ip.trim();
+  String html = FPSTR(SETUP_HEAD);
+  IPAddress test;
+  if (ssid.length() == 0 || ssid.length() > 32 || pass.length() > 64) {
+    html += "<h1>Not saved</h1><p>Choose or type a WiFi name.</p><p><a href='/'>Back</a></p></body></html>";
+    server.send(400, "text/html", html);
+    return;
+  }
+  if (ip.length() && !test.fromString(ip)) {
+    html += "<h1>Not saved</h1><p>The fixed address is not valid. Use four numbers, for example 192.168.1.50, or leave it empty.</p><p><a href='/'>Back</a></p></body></html>";
+    server.send(400, "text/html", html);
+    return;
+  }
+  prefs.putString("ssid", ssid);
+  prefs.putString("pass", pass);
+  prefs.putString("ip", ip);
+  html += "<h1>Saved</h1><p>The gauge now restarts and joins <b>" + htmlEscape(ssid) + "</b>.</p>";
+  html += "<p>The LED blinks blue while it connects, then shows green, yellow or red (blinking purple if no sensor is plugged in).</p>";
+  html += "<p>If the LED blinks white again after about a minute, the password was wrong: join <b>" + String(SETUP_AP_NAME) + "</b> again and retry.</p>";
+  html += "<p>Then open <b>http://" + String(HOSTNAME) + ".local</b>" + (ip.length() ? " or <b>http://" + htmlEscape(ip) + "</b>" : "") + " from your own WiFi.</p></body></html>";
+  server.send(200, "text/html", html);
+  restartAt = millis() + 1500;
+}
+
+// Turns on the gauge's own network with the setup page.
+void startSetupMode() {
+  if (setupMode) return;
+  setupMode = true;
+  setupSince = millis();
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAP(SETUP_AP_NAME);
+  delay(100);
+  dns.start(53, "*", WiFi.softAPIP());   // every address opens the setup page
+  WiFi.scanNetworks(true);               // look for networks in the background
+  Serial.printf("Setup mode: join the WiFi \"%s\" and open http://%s\n", SETUP_AP_NAME, WiFi.softAPIP().toString().c_str());
+}
+
+void stopSetupMode() {
+  if (!setupMode) return;
+  setupMode = false;
+  dns.stop();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+}
+
+// True when this request came in over the gauge's own setup network.
+bool viaSetupNetwork() {
+  return setupMode && server.client().localIP() == WiFi.softAPIP();
+}
+
+void handleRoot() {
+  if (viaSetupNetwork()) { handleSetupPage(); return; }
+  server.send_P(200, "text/html", PAGE);
+}
 
 void handleNotFound() {
+  if (viaSetupNetwork()) {
+    // Phones test for internet with odd addresses; send them to the setup page.
+    server.sendHeader("Location", String("http://") + WiFi.softAPIP().toString() + "/", true);
+    server.send(302, "text/plain", "");
+    return;
+  }
   addCors();
   if (server.method() == HTTP_OPTIONS) { server.send(204); return; }
   server.send(404, "application/json", "{\"error\":\"not found\"}");
 }
 
 void updateLed() {
+  if (setupMode && WiFi.status() != WL_CONNECTED) {
+    bool on = (millis() / 400) % 2;
+    uint8_t w = on ? LED_LEVEL : 0;
+    setLed(w, w, w);                              // blinking white: setup mode
+    return;
+  }
   if (WiFi.status() != WL_CONNECTED) {
     bool on = (millis() / 400) % 2;
     setLed(0, 0, on ? LED_LEVEL : 0);            // blinking blue: no WiFi
@@ -214,26 +366,39 @@ void setup() {
   prefs.begin("vacgauge", false);
   zeroOffsetKpa = prefs.getFloat("zero", 0.0);
 
+  pinMode(PIN_BUTTON, INPUT);
+  bootMs = millis();
+
+  // WiFi typed into this file wins. Otherwise use what the setup page saved.
+  bool typedIn = strcmp(WIFI_SSID, "YOUR_WIFI_NAME") != 0 && WIFI_SSID[0] != 0;
+  wifiSsid = typedIn ? String(WIFI_SSID) : prefs.getString("ssid", "");
+  wifiPass = typedIn ? String(WIFI_PASSWORD) : prefs.getString("pass", "");
+  fixedIp  = STATIC_IP[0] ? String(STATIC_IP) : prefs.getString("ip", "");
+
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(HOSTNAME);
   WiFi.setSleep(false);              // faster replies
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  Serial.printf("Connecting to %s", WIFI_SSID);
-  unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) {
-    delay(250);
-    Serial.print(".");
-    updateLed();
-  }
-  Serial.println();
-  applyStaticIp();
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.print("Connected. Open http://");
-    Serial.print(WiFi.localIP());
-    Serial.printf("  or  http://%s.local\n", HOSTNAME);
+  if (wifiSsid.length() == 0) {
+    startSetupMode();                // nothing saved yet
   } else {
-    Serial.println("WiFi not connected yet - still trying. Check the name and password.");
+    WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+    Serial.printf("Connecting to %s", wifiSsid.c_str());
+    unsigned long start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) {
+      delay(250);
+      Serial.print(".");
+      updateLed();
+    }
+    Serial.println();
+    applyStaticIp();
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.print("Connected. Open http://");
+      Serial.print(WiFi.localIP());
+      Serial.printf("  or  http://%s.local\n", HOSTNAME);
+    } else {
+      Serial.println("WiFi not connected yet - still trying. Check the name and password.");
+    }
   }
 
   if (MDNS.begin(HOSTNAME)) MDNS.addService("http", "tcp", 80);
@@ -241,6 +406,8 @@ void setup() {
   server.on("/", HTTP_GET, handleRoot);
   server.on("/api/vacuum", HTTP_GET, handleVacuum);
   server.on("/api/zero", HTTP_POST, handleZero);
+  server.on("/save", HTTP_POST, []() { if (viaSetupNetwork()) handleSave(); else handleNotFound(); });
+  server.on("/rescan", HTTP_GET, []() { if (viaSetupNetwork()) handleRescan(); else handleNotFound(); });
   server.on("/sensor/Vac Pressure", HTTP_GET, handleEsphomeStyle);
   server.on("/sensor/Vac%20Pressure", HTTP_GET, handleEsphomeStyle);
   server.on("/sensor/vac_pressure", HTTP_GET, handleEsphomeStyle);
@@ -261,17 +428,43 @@ void loop() {
     updateLed();
   }
 
-  // If WiFi stays down, kick it every 15 seconds.
+  if (restartAt && now >= restartAt) ESP.restart();
+
+  // Button held for 5 seconds: forget the saved WiFi and start setup mode.
+  if (digitalRead(PIN_BUTTON) == LOW) {
+    if (buttonDownSince == 0) buttonDownSince = now;
+    if (now - buttonDownSince > 5000) {
+      prefs.remove("ssid");
+      prefs.remove("pass");
+      prefs.remove("ip");
+      setLed(LED_LEVEL, LED_LEVEL, LED_LEVEL);
+      delay(600);
+      ESP.restart();
+    }
+  } else {
+    buttonDownSince = 0;
+  }
+
+  if (setupMode) dns.processNextRequest();
+
   if (WiFi.status() != WL_CONNECTED) {
     if (wifiDownSince == 0) wifiDownSince = now;
-    if (now - wifiDownSince > 15000) {
+    // Saved WiFi does not connect within a minute of power-on: open setup mode
+    // too, so a wrong password can be fixed from a phone.
+    if (!setupMode && wifiSsid.length() && now - bootMs > 60000 && now - bootMs < 90000) startSetupMode();
+    // Keep trying: every 15 seconds, or every 30 while the setup network is on
+    // (and not while a phone is using it, because trying disturbs that link).
+    unsigned long every = setupMode ? 30000 : 15000;
+    if (wifiSsid.length() && now - wifiDownSince > every && !(setupMode && WiFi.softAPgetStationNum() > 0)) {
       wifiDownSince = now;
       WiFi.disconnect();
-      WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+      WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
     }
   } else {
     wifiDownSince = 0;
     applyStaticIp();   // if WiFi came up after setup()
+    // Connected again: close the setup network once nobody is using it.
+    if (setupMode && now - setupSince > 20000 && WiFi.softAPgetStationNum() == 0) stopSetupMode();
   }
 
   server.handleClient();

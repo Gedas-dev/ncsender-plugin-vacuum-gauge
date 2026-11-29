@@ -25,15 +25,28 @@ Pin it and it stays on the main screen of every device, also after a restart and
 
 ## Install
 
-1. **Gauge:** plug the sensor into the ATOM's Grove port. Open [`firmware/VacGauge/VacGauge.ino`](firmware/VacGauge/VacGauge.ino) in Arduino IDE, type your WiFi name and password at the top, select board **M5Atom**, and upload.
+1. **Gauge:** plug the sensor into the ATOM's Grove port, then put the firmware on the ATOM with the web flasher (see below).
 2. **Plugin:** download the plugin zip from the [latest release](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest). In ncSender open **Plugins -> Install from a ZIP file**. Do not unzip it.
 3. **Set up:** open **Tools -> Vacuum Gauge**. With the pump off, click **Zero sensor**. Set your green and red levels and click **Save**.
+
+### Flash the ATOM from your browser (no Arduino)
+
+Open the **[Vacuum Gauge Flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/)** in Chrome or Edge on a computer.
+
+1. Connect the ATOM Lite with a USB-C data cable.
+2. Click **Connect**, pick the ATOM's port, then click **Flash firmware**. It takes about two minutes.
+3. The ATOM's light blinks white. On a phone, join the WiFi network `VacGauge-Setup`. A setup page opens (or open `http://192.168.4.1`).
+4. Choose your WiFi, type the password, and tap **Save and connect**. You can also set a fixed address there.
+
+To change the WiFi later, hold the ATOM's button for 5 seconds and repeat steps 3 and 4.
+
+Prefer Arduino? Open [`firmware/VacGauge/VacGauge.ino`](firmware/VacGauge/VacGauge.ino), select board **M5Atom**, and upload. You can type the WiFi name and password at the top, or leave them and use the phone setup.
 
 ### Use the IP address, not the name
 
 Put the ATOM's IP address in **Gauge address**, for example `192.168.1.50`. The name `vac-gauge.local` has to be looked up again every few minutes, and on Windows that lookup can stall and drop the reading to NO SIGNAL for a few seconds.
 
-To keep the address from changing, set a fixed one in the firmware: put it in `STATIC_IP` at the top of `VacGauge.ino` and upload. The gauge takes the gateway and network mask from the router. Pick an address no other device uses, or reserve it in the router.
+To keep the address from changing, set a fixed one: type it in **Fixed address** on the gauge's setup page, or put it in `STATIC_IP` at the top of `VacGauge.ino` and upload. The gauge takes the gateway and network mask from the router. Pick an address no other device uses, or reserve it in the router.
 
 Full steps with pictures: [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
 
