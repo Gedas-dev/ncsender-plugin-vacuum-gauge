@@ -13,6 +13,11 @@ on:
       - 'latest_release.md'
       - '.github/workflows/release.yml'
   workflow_dispatch:
+    inputs:
+      announce:
+        description: 'Post this version to Discord again'
+        type: boolean
+        default: false
 
 jobs:
   release:
@@ -20,6 +25,10 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+    env:
+      # Optional. A Discord channel webhook; set it under
+      # Settings -> Secrets and variables -> Actions. Without it nothing is posted.
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -54,12 +63,14 @@ jobs:
           ls -lh dist/
 
       - name: Create or update release
+        id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           NAME="${{ steps.info.outputs.NAME }}"
           TAG="${{ steps.info.outputs.TAG }}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "NEW=false" >> "$GITHUB_OUTPUT"
             gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
             # The separate power sheet is now page 3 of the install guide.
             gh release delete-asset "$TAG" Power-from-SLB-5V.pdf --yes --repo "$GITHUB_REPOSITORY" || true
@@ -68,8 +79,27 @@ jobs:
             # A version like 1.2.0-beta.1 is published as a pre-release, so
             # GitHub's "latest" (what ncSender installs and updates from)
             # stays on the last stable version.
+            echo "NEW=true" >> "$GITHUB_OUTPUT"
             PRERELEASE=""
             case "$TAG" in *-*) PRERELEASE="--prerelease" ;; esac
             gh release create "$TAG" $PRERELEASE --target "$GITHUB_SHA" --title "$NAME $TAG" \
               --notes-file latest_release.md --repo "$GITHUB_REPOSITORY" dist/*
           fi
+
+      # Posts once per new version (not when an existing release is refreshed).
+      # The first bullet of latest_release.md is used as the headline.
+      - name: Announce on Discord
+        if: success() && env.DISCORD_WEBHOOK_URL != '' && (steps.release.outputs.NEW == 'true' || inputs.announce)
+        env:
+          NAME: ${{ steps.info.outputs.NAME }}
+          TAG: ${{ steps.info.outputs.TAG }}
+        run: |
+          case "$TAG" in *-*) echo "Pre-release: not announced."; exit 0 ;; esac
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+          SUBTITLE="$(grep -m1 '^- ' latest_release.md | sed -E 's/^- //; s/\*\*//g; s/[:.] .*$//; s/[:.]$//' | cut -c1-120)"
+          DESC="A new version of the $NAME plugin is now available."
+          [ -n "$SUBTITLE" ] && DESC="$SUBTITLE. $DESC"
+          jq -n --arg title "🔌 $NAME $TAG Released!" --arg desc "$DESC" --arg url "$URL" \
+            '{embeds: [{title: $title, description: $desc, url: $url, color: 1941124,
+              fields: [{name: "Download", value: "[View Release](\($url))"}]}]}' |
+            curl -fsS -H "Content-Type: application/json" -d @- "$DISCORD_WEBHOOK_URL"
