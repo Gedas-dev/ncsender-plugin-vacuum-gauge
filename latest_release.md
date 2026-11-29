@@ -3,7 +3,7 @@
 ### ✨ New
 - **Web flasher:** program the gauge from Chrome or Edge with a USB cable, no Arduino needed: https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/
 - **WiFi on the flasher page:** type your WiFi name, password and an optional fixed address; they are written to the board with the firmware
-- **Shop Display in the flasher (display firmware 1.1):** choose Shop Display, type the WiFi and the gauge's address, and flash the CoreS3 Lite
+- **Shop displays in the flasher:** choose a Shop Display, type the WiFi and the gauge's address, and flash. For the M5Stack CoreS3 Lite, and new: the Waveshare ESP32-S3-Touch-LCD-5B (5 inch), which shows a clock when the pump is off
 - **More boards (gauge firmware 1.5):** the flasher identifies the chip and also supports ESP32, ESP32-S2, ESP32-S3, ESP32-C3 and ESP32-C6 boards, with the sensor, light and button pins chosen on the page. The ATOM Lite stays the tested board
 - **WiFi setup from a phone:** a gauge without WiFi starts its own network `VacGauge-Setup` with a setup page. Hold the ATOM's button 5 seconds to erase the saved WiFi
 

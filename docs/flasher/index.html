@@ -124,6 +124,31 @@
       <input id="nc-host" type="text" maxlength="63" placeholder="192.168.1.20" autocomplete="off" autocapitalize="none" spellcheck="false">
       <small>With this, the display uses the same green and red levels as the ncSender plugin.</small>
     </div>
+    <div class="field" data-for="clock">
+      <label for="tz">Time zone for the clock</label>
+      <select id="tz">
+        <option value="GMT0BST,M3.5.0/1,M10.5.0">United Kingdom, Ireland, Portugal</option>
+        <option value="CET-1CEST,M3.5.0,M10.5.0/3">Central Europe (Germany, France, Netherlands, Poland, Italy, Spain)</option>
+        <option value="EET-2EEST,M3.5.0/3,M10.5.0/4">Eastern Europe (Lithuania, Latvia, Estonia, Finland, Greece)</option>
+        <option value="EST5EDT,M3.2.0,M11.1.0">USA and Canada: Eastern</option>
+        <option value="CST6CDT,M3.2.0,M11.1.0">USA and Canada: Central</option>
+        <option value="MST7MDT,M3.2.0,M11.1.0">USA and Canada: Mountain</option>
+        <option value="MST7">USA: Arizona</option>
+        <option value="PST8PDT,M3.2.0,M11.1.0">USA and Canada: Pacific</option>
+        <option value="AKST9AKDT,M3.2.0,M11.1.0">USA: Alaska</option>
+        <option value="HST10">USA: Hawaii</option>
+        <option value="&lt;-03&gt;3">Brazil (Sao Paulo), Argentina</option>
+        <option value="SAST-2">South Africa</option>
+        <option value="IST-5:30">India</option>
+        <option value="&lt;+08&gt;-8">China, Singapore, Western Australia</option>
+        <option value="JST-9">Japan, Korea</option>
+        <option value="ACST-9:30ACDT,M10.1.0,M4.1.0/3">Australia: Adelaide</option>
+        <option value="AEST-10">Australia: Brisbane</option>
+        <option value="AEST-10AEDT,M10.1.0,M4.1.0/3">Australia: Sydney, Melbourne</option>
+        <option value="NZST-12NZDT,M9.5.0,M4.1.0/3">New Zealand</option>
+        <option value="UTC0">UTC</option>
+      </select>
+    </div>
     <div id="settings-problem" class="problem" role="alert" hidden></div>
     <small class="hint" id="wifi-hint"></small>
   </div>
@@ -197,7 +222,7 @@
     <summary>I left the WiFi empty, or it was wrong</summary>
     <div class="inner">
       <p>The <b>gauge</b> starts its own WiFi network named <code>VacGauge-Setup</code>. Join it with a phone and a setup page opens (or open <code>http://192.168.4.1</code>). Choose your WiFi, type the password, and tap <b>Save and connect</b>. To erase the saved WiFi, hold the board's button for 5 seconds.</p>
-      <p>The <b>display</b> has no phone setup. Flash it again with the right WiFi.</p>
+      <p>A <b>display</b> has no phone setup. Flash it again with the right WiFi.</p>
     </div>
   </details>
   <details>
@@ -280,8 +305,10 @@ function fillChoices() {
 function chooseFirmware() {
   const id = document.querySelector('input[name="fw"]:checked').value;
   firmware = manifest.firmwares.find((f) => f.id === id);
-  for (const el of document.querySelectorAll('[data-for]')) el.hidden = el.dataset.for !== id;
-  $('wifi-hint').textContent = id === 'gauge'
+  for (const el of document.querySelectorAll('[data-for]')) {
+    el.hidden = el.dataset.for === 'clock' ? !firmware.clock : el.dataset.for !== firmware.kind;
+  }
+  $('wifi-hint').textContent = firmware.kind === 'gauge'
     ? 'No WiFi typed? Leave all three empty and set the WiFi from a phone after flashing.'
     : 'The display reads the gauge over WiFi, so it needs the same network as the gauge.';
   boardBox();
@@ -307,7 +334,7 @@ function show(id, problem) {
 function problems() {
   if (!firmware) return 'loading';
   const ssid = $('ssid').value, pass = $('pass').value;
-  if (firmware.id === 'display') {
+  if (firmware.kind === 'display') {
     show('pins-problem', '');
     return show('settings-problem', checkDisplaySettings(ssid, pass, $('gauge-host').value.trim(), $('nc-host').value.trim()));
   }
@@ -323,7 +350,7 @@ function boardsForChip() {
 }
 function boardBox() {
   const list = boardsForChip();
-  const wanted = !!(firmware && firmware.id === 'gauge' && chip && list.length);
+  const wanted = !!(firmware && firmware.kind === 'gauge' && chip && list.length);
   $('board-box').hidden = !wanted;
   if (!wanted) return;
   if ($('board').dataset.chip !== chip) {
@@ -367,7 +394,7 @@ function setButtons() {
   const problem = problems();
   $('flash').disabled = busy || !loader || !fits || !!problem;
   $('flash').className = loader && fits ? 'primary' : '';
-  for (const id of ['ssid', 'pass', 'ip', 'gauge-host', 'nc-host', 'board', 'pin-sensor', 'led-type', 'pin-button']) $(id).disabled = busy;
+  for (const id of ['ssid', 'pass', 'ip', 'gauge-host', 'nc-host', 'tz', 'board', 'pin-sensor', 'led-type', 'pin-button']) $(id).disabled = busy;
   for (const el of document.querySelectorAll('input[name="fw"]')) el.disabled = busy;
 }
 
@@ -421,8 +448,8 @@ async function flash() {
     // The settings from step 2 go into their own small block after the firmware.
     const ssid = $('ssid').value, pass = $('pass').value;
     log(firmware.name + ' v' + firmware.version + ' for ' + chip + '.');
-    if (firmware.id === 'display') {
-      files.push({ data: buildDisplayBlock(ssid, pass, $('gauge-host').value.trim(), $('nc-host').value.trim()), address: build.settingsAddress });
+    if (firmware.kind === 'display') {
+      files.push({ data: buildDisplayBlock(ssid, pass, $('gauge-host').value.trim(), $('nc-host').value.trim(), firmware.clock ? $('tz').value : ''), address: build.settingsAddress });
       log('WiFi "' + ssid + '", gauge at ' + $('gauge-host').value.trim() + '.');
     } else {
       const p = pins();
@@ -470,6 +497,24 @@ $('show-pass').addEventListener('click', () => {
 
 if (!('serial' in navigator)) { $('no-serial').hidden = false; status('This browser cannot flash', 'bad'); }
 else navigator.serial.addEventListener('disconnect', () => { if (!busy && loader) { disconnect().then(() => { status('Disconnected'); setButtons(); }); } });
+
+// Start the time zone on the one this computer uses, when it is in the list.
+try {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  const guess = {
+    'Europe/London': 'GMT0BST,M3.5.0/1,M10.5.0', 'Europe/Dublin': 'GMT0BST,M3.5.0/1,M10.5.0', 'Europe/Lisbon': 'GMT0BST,M3.5.0/1,M10.5.0',
+    'Europe/Vilnius': 'EET-2EEST,M3.5.0/3,M10.5.0/4', 'Europe/Riga': 'EET-2EEST,M3.5.0/3,M10.5.0/4', 'Europe/Tallinn': 'EET-2EEST,M3.5.0/3,M10.5.0/4',
+    'Europe/Helsinki': 'EET-2EEST,M3.5.0/3,M10.5.0/4', 'Europe/Athens': 'EET-2EEST,M3.5.0/3,M10.5.0/4',
+    'America/New_York': 'EST5EDT,M3.2.0,M11.1.0', 'America/Toronto': 'EST5EDT,M3.2.0,M11.1.0', 'America/Chicago': 'CST6CDT,M3.2.0,M11.1.0',
+    'America/Denver': 'MST7MDT,M3.2.0,M11.1.0', 'America/Phoenix': 'MST7', 'America/Los_Angeles': 'PST8PDT,M3.2.0,M11.1.0', 'America/Vancouver': 'PST8PDT,M3.2.0,M11.1.0',
+    'America/Anchorage': 'AKST9AKDT,M3.2.0,M11.1.0', 'Pacific/Honolulu': 'HST10', 'America/Sao_Paulo': '<-03>3',
+    'Africa/Johannesburg': 'SAST-2', 'Asia/Kolkata': 'IST-5:30', 'Asia/Shanghai': '<+08>-8', 'Asia/Singapore': '<+08>-8', 'Australia/Perth': '<+08>-8',
+    'Asia/Tokyo': 'JST-9', 'Asia/Seoul': 'JST-9', 'Australia/Adelaide': 'ACST-9:30ACDT,M10.1.0,M4.1.0/3', 'Australia/Brisbane': 'AEST-10',
+    'Australia/Sydney': 'AEST-10AEDT,M10.1.0,M4.1.0/3', 'Australia/Melbourne': 'AEST-10AEDT,M10.1.0,M4.1.0/3', 'Pacific/Auckland': 'NZST-12NZDT,M9.5.0,M4.1.0/3'
+  }[zone];
+  if (guess) $('tz').value = guess;
+  else if (zone.indexOf('Europe/') === 0) $('tz').value = 'CET-1CEST,M3.5.0,M10.5.0/3';
+} catch (e) { /* keep the first entry */ }
 
 fetch('manifest.json', { cache: 'no-cache' })
   .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })

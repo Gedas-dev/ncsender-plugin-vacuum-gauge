@@ -19,7 +19,7 @@ Pin it and it stays on the main screen of every device, also after a restart and
 ## New
 
 - **Web flasher:** program the gauge from your browser with a USB cable. Type your WiFi on the page; no Arduino needed.
-- **Shop display too:** the flasher also programs the CoreS3 Lite shop display.
+- **Shop displays too:** the flasher also programs the M5Stack CoreS3 Lite and the Waveshare 5 inch (ESP32-S3-Touch-LCD-5B) shop displays.
 - **More boards:** besides the ATOM Lite, the flasher works with ESP32, ESP32-S2, ESP32-S3, ESP32-C3 and ESP32-C6 boards. It identifies the chip and you choose the pins.
 - **WiFi setup from a phone:** a gauge without WiFi starts its own network `VacGauge-Setup` with a setup page.
 - **Pin = check on, unpin = off:** the vacuum check only runs while the mini gauge is pinned, so you can run jobs with other clamping.
@@ -42,7 +42,7 @@ Pin it and it stays on the main screen of every device, also after a restart and
 
 **[Open the Vacuum Gauge Flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)** in Chrome or Edge on a computer.
 
-1. Choose the firmware: **Vacuum Gauge** (the ATOM Lite) or **Shop Display** (the CoreS3 Lite).
+1. Choose the firmware: **Vacuum Gauge** (the ATOM Lite) or a **Shop Display** (M5Stack CoreS3 Lite, or Waveshare 5 inch 5B).
 2. Type your WiFi name and password. A fixed address for the gauge is optional.
 3. Connect the board with a USB data cable, click **Connect**, then **Flash firmware**. It takes about two minutes.
 
@@ -67,6 +67,8 @@ Full steps with pictures: [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.
 An M5Stack CoreS3 Lite can show the vacuum on its own screen, anywhere in the shop. It reads the gauge over WiFi and does not need ncSender running. Tap the screen to switch between four full-screen views: Dial, Number, Bar and Colour block.
 
 Put the firmware on it with the [web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/): choose **Shop Display**, type your WiFi and the gauge's address, and flash. With Arduino instead: open [`firmware/VacDisplay/VacDisplay.ino`](firmware/VacDisplay/VacDisplay.ino), install the **M5Unified** library, type your WiFi details and the gauge's IP address at the top, select board **M5CoreS3**, and upload.
+
+A **Waveshare ESP32-S3-Touch-LCD-5B** (5 inch, 1024 x 600) works too: choose **Shop Display: Waveshare 5 inch (5B)** in the flasher. It shows the vacuum while the pump runs and a clock when it is off. Source: [`firmware/VacDisplay5B`](firmware/VacDisplay5B) (Arduino needs the **LovyanGFX** library and **Tools -> PSRAM -> Enabled**).
 
 ![Preview drawing of the four display views](docs/shop-display-preview.png)
 

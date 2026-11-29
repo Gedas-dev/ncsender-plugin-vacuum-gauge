@@ -248,32 +248,66 @@
           "button": null,
           "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
         }
-      ]
+      ],
+      "kind": "gauge"
     },
     {
-      "id": "display",
-      "name": "Shop Display",
-      "version": "1.1",
-      "description": "Optional screen that shows the vacuum anywhere in the shop: M5Stack CoreS3 Lite (also CoreS3 and CoreS3 SE).",
+      "id": "display-cores3",
+      "kind": "display",
+      "name": "Shop Display: M5Stack CoreS3 Lite",
+      "version": "1.2",
+      "description": "Small touch screen that shows the vacuum anywhere in the shop. Also for the CoreS3 and CoreS3 SE.",
       "device": "M5Stack CoreS3 Lite",
       "builds": {
         "ESP32-S3": {
           "settingsAddress": 6356992,
           "parts": [
             {
-              "path": "firmware/vacdisplay-1.1/ESP32-S3/bootloader.bin",
+              "path": "firmware/vacdisplay-1.2/ESP32-S3/bootloader.bin",
               "address": 0
             },
             {
-              "path": "firmware/vacdisplay-1.1/ESP32-S3/partitions.bin",
+              "path": "firmware/vacdisplay-1.2/ESP32-S3/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacdisplay-1.1/ESP32-S3/boot_app0.bin",
+              "path": "firmware/vacdisplay-1.2/ESP32-S3/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacdisplay-1.1/ESP32-S3/app.bin",
+              "path": "firmware/vacdisplay-1.2/ESP32-S3/app.bin",
+              "address": 65536
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "display-ws5b",
+      "kind": "display",
+      "clock": true,
+      "name": "Shop Display: Waveshare 5 inch (5B)",
+      "version": "1.1",
+      "description": "Waveshare ESP32-S3-Touch-LCD-5B, 1024 x 600. Shows the vacuum while the pump runs and a clock when it is off.",
+      "device": "Waveshare ESP32-S3-Touch-LCD-5B",
+      "builds": {
+        "ESP32-S3": {
+          "settingsAddress": 6356992,
+          "parts": [
+            {
+              "path": "firmware/vacdisplay5b-1.1/ESP32-S3/bootloader.bin",
+              "address": 0
+            },
+            {
+              "path": "firmware/vacdisplay5b-1.1/ESP32-S3/partitions.bin",
+              "address": 32768
+            },
+            {
+              "path": "firmware/vacdisplay5b-1.1/ESP32-S3/boot_app0.bin",
+              "address": 57344
+            },
+            {
+              "path": "firmware/vacdisplay5b-1.1/ESP32-S3/app.bin",
               "address": 65536
             }
           ]

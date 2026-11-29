@@ -28,7 +28,7 @@
 #include <Preferences.h>
 #include <esp_partition.h>
 
-#define FW_VERSION "1.1"
+#define FW_VERSION "1.2"
 
 // ---------------- settings you change ----------------
 // Leave the WiFi lines as they are when you use the web flasher.
@@ -347,10 +347,10 @@ void message(const char* line1, const String& line2) {
 //
 // The flasher page writes a small block at the start of the unused data
 // partition ("spiffs" or "ffat"):
-//   "VDCFG1\0\0"  8 bytes
+//   "VDCFG2\0\0"  8 bytes
 //   id             4 bytes, a random number, new for every flash
-//   4 texts        WiFi name, password, gauge address, ncSender address:
-//                  1 length byte + the text
+//   5 texts        WiFi name, password, gauge address, ncSender address,
+//                  time zone: 1 length byte + the text
 //   checksum       4 bytes, CRC-32 of everything before it
 // It is copied into the saved settings once per id.
 
@@ -365,11 +365,11 @@ uint32_t vdCrc32(const uint8_t* data, size_t len) {
 
 // Reads the block. Returns false if there is none or it is damaged.
 bool vdParseFlashed(const uint8_t* buf, size_t size, uint32_t* id, String* texts) {
-  static const uint8_t MAGIC[8] = { 'V', 'D', 'C', 'F', 'G', '1', 0, 0 };
-  if (size < 20 || memcmp(buf, MAGIC, 8) != 0) return false;
+  static const uint8_t MAGIC[8] = { 'V', 'D', 'C', 'F', 'G', '2', 0, 0 };
+  if (size < 21 || memcmp(buf, MAGIC, 8) != 0) return false;
   size_t pos = 12;
-  const size_t maxLen[4] = { 32, 64, 63, 63 };
-  for (int f = 0; f < 4; f++) {
+  const size_t maxLen[5] = { 32, 64, 63, 63, 63 };
+  for (int f = 0; f < 5; f++) {
     if (pos + 1 > size) return false;
     size_t len = buf[pos++];
     if (len > maxLen[f] || pos + len + 4 > size) return false;
@@ -387,16 +387,17 @@ void importFlashedSettings() {
   const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, NULL);
   if (!part) part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_FAT, NULL);
   if (!part) return;
-  static uint8_t buf[256];
+  static uint8_t buf[320];
   if (esp_partition_read(part, 0, buf, sizeof(buf)) != ESP_OK) return;
   uint32_t id = 0;
-  String texts[4];
+  String texts[5];
   if (!vdParseFlashed(buf, sizeof(buf), &id, texts)) return;
   if (prefs.getBool("cfgset", false) && prefs.getUInt("cfgid", 0) == id) return;   // already taken over
   prefs.putString("ssid", texts[0]);
   prefs.putString("pass", texts[1]);
   prefs.putString("gauge", texts[2]);
   prefs.putString("ncsender", texts[3]);
+  prefs.putString("tz", texts[4]);
   prefs.putUInt("cfgid", id);
   prefs.putBool("cfgset", true);
 }

@@ -1,0 +1,703 @@
+/*
+ * VacDisplay5B - WiFi display for the Vacuum Gauge, with a clock
+ * Board:  Waveshare ESP32-S3-Touch-LCD-5B (5 inch, 1024 x 600 touch screen)
+ *
+ * While the vacuum is running it shows the vacuum-table reading from the
+ * VacGauge (M5Stack ATOM Lite). When the vacuum is off it shows a clock.
+ * It reads the gauge over WiFi, so it does not need ncSender to be running.
+ *
+ *   Tap the screen to change the gauge view: Dial, Number, Bar, Colour block.
+ *
+ * Settings (WiFi, the gauge's address, time zone), two ways:
+ *   1. Web flasher: type them on the flasher page; they are written to the
+ *      display together with the firmware. Or
+ *   2. Type them below and upload from Arduino.
+ *
+ * Arduino IDE:
+ *   Boards Manager  -> "esp32 by Espressif Systems"
+ *   Library Manager -> "LovyanGFX"
+ *   Tools -> Board  -> "Waveshare ESP32-S3-Touch-LCD-5B"
+ *   Tools -> PSRAM  -> "Enabled"      (needed: without it the screen stays black)
+ *   Use the USB-C port marked UART.
+ */
+
+#define LGFX_USE_V1
+#include <LovyanGFX.hpp>
+#include <lgfx/v1/platforms/esp32s3/Panel_RGB.hpp>
+#include <lgfx/v1/platforms/esp32s3/Bus_RGB.hpp>
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <ESPmDNS.h>
+#include <Preferences.h>
+#include <Wire.h>
+#include <time.h>
+#include <esp_partition.h>
+#include "VacFont.h"   // smooth large text - keep this file in the same folder
+
+#define FW_VERSION "1.1"
+
+enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
+
+// ---------------- settings you change ----------------
+const char* WIFI_SSID     = "YOUR_WIFI_NAME";
+const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+
+// The gauge: its IP address (best, for example "192.168.1.50") or its name.
+const char* GAUGE_HOST    = "vac-gauge.local";
+
+// Colours: green at this vacuum or stronger, red when weaker than the second.
+float GREEN_AT  = -15.0;   // inHg
+float YELLOW_AT = -8.0;    // inHg
+
+// Clock. The vacuum counts as "off" when it is weaker than PUMP_OFF_AT for
+// CLOCK_AFTER_SEC seconds. The gauge comes back as soon as the vacuum rises.
+const float PUMP_OFF_AT     = -2.0;   // inHg
+const int   CLOCK_AFTER_SEC = 10;
+const bool  CLOCK_24H       = true;
+// Time zone. This one is the United Kingdom, with summer time.
+// Others: https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv
+const char* TIME_ZONE       = "GMT0BST,M3.5.0/1,M10.5.0";
+
+// Optional. Put the ncSender PC's IP address here (for example "192.168.1.20")
+// and the display uses the same green and red levels as the ncSender plugin.
+const char* NCSENDER_HOST = "";
+const int   NCSENDER_PORT = 8090;
+// ------------------------------------------------------
+
+// ---------- the board: screen, touch, backlight ----------
+
+const int W = 1024, H = 600;
+const int I2C_PORT = 1, PIN_SDA = 8, PIN_SCL = 9, PIN_TOUCH_INT = 4;
+
+class LGFX : public lgfx::LGFX_Device {
+public:
+  lgfx::Bus_RGB _bus;
+  lgfx::Panel_RGB _panel;
+  lgfx::Touch_GT911 _touch;
+
+  LGFX(void) {
+    {
+      auto cfg = _panel.config();
+      cfg.memory_width = W;  cfg.memory_height = H;
+      cfg.panel_width = W;   cfg.panel_height = H;
+      cfg.offset_x = 0;      cfg.offset_y = 0;
+      _panel.config(cfg);
+    }
+    {
+      auto cfg = _panel.config_detail();
+      cfg.use_psram = 1;
+      _panel.config_detail(cfg);
+    }
+    {
+      auto cfg = _bus.config();
+      cfg.panel = &_panel;
+      cfg.pin_d0 = 14;  cfg.pin_d1 = 38;  cfg.pin_d2 = 18;  cfg.pin_d3 = 17;  cfg.pin_d4 = 10;    // blue
+      cfg.pin_d5 = 39;  cfg.pin_d6 = 0;   cfg.pin_d7 = 45;  cfg.pin_d8 = 48;  cfg.pin_d9 = 47;  cfg.pin_d10 = 21;  // green
+      cfg.pin_d11 = 1;  cfg.pin_d12 = 2;  cfg.pin_d13 = 42; cfg.pin_d14 = 41; cfg.pin_d15 = 40;   // red
+      cfg.pin_henable = 5;
+      cfg.pin_vsync = 3;
+      cfg.pin_hsync = 46;
+      cfg.pin_pclk = 7;
+      cfg.freq_write = 14000000;
+      cfg.hsync_polarity = 0;  cfg.hsync_front_porch = 40;  cfg.hsync_pulse_width = 20;  cfg.hsync_back_porch = 40;
+      cfg.vsync_polarity = 0;  cfg.vsync_front_porch = 40;  cfg.vsync_pulse_width = 20;  cfg.vsync_back_porch = 40;
+      cfg.pclk_active_neg = 0;
+      cfg.de_idle_high = 0;
+      cfg.pclk_idle_high = 0;
+      _bus.config(cfg);
+    }
+    _panel.setBus(&_bus);
+    {
+      auto cfg = _touch.config();
+      cfg.x_min = 0;  cfg.x_max = W - 1;
+      cfg.y_min = 0;  cfg.y_max = H - 1;
+      cfg.pin_int = PIN_TOUCH_INT;
+      cfg.pin_rst = -1;
+      cfg.bus_shared = false;
+      cfg.offset_rotation = 0;
+      cfg.i2c_port = I2C_PORT;
+      cfg.pin_sda = PIN_SDA;
+      cfg.pin_scl = PIN_SCL;
+      cfg.freq = 400000;
+      cfg.i2c_addr = 0x5D;
+      _touch.config(cfg);
+      _panel.setTouch(&_touch);
+    }
+    setPanel(&_panel);
+  }
+};
+
+LGFX lcd;
+LGFX_Sprite canvas(&lcd);
+Preferences prefs;
+
+// The backlight and the reset lines hang off a CH422G expander chip.
+// Bits: 1 = touch reset, 2 = backlight, 3 = screen reset, 4 = SD card select.
+// This runs once, before the screen library starts, and leaves the backlight on.
+bool expanderOk = false;
+
+bool expanderWrite(uint8_t address, uint8_t value) {
+  Wire.beginTransmission(address);
+  Wire.write(value);
+  return Wire.endTransmission() == 0;
+}
+
+void boardBegin() {
+  Wire.begin(PIN_SDA, PIN_SCL, 400000);
+  bool ok = expanderWrite(0x24, 0x01);           // expander pins as outputs
+  pinMode(PIN_TOUCH_INT, OUTPUT);
+  digitalWrite(PIN_TOUCH_INT, LOW);              // low during reset = touch address 0x5D
+  ok = expanderWrite(0x38, 0b11110101) && ok;    // touch and screen in reset, backlight on
+  delay(20);
+  ok = expanderWrite(0x38, 0b11111111) && ok;    // release resets, backlight on
+  delay(120);
+  pinMode(PIN_TOUCH_INT, INPUT);
+  Wire.end();
+  expanderOk = ok;
+  Serial.printf("[VacDisplay] backlight chip: %s\n", ok ? "ok" : "NOT ANSWERING");
+}
+
+// ---------- state ----------
+
+const unsigned long POLL_MS = 500, STALE_MS = 3000, LEVELS_MS = 30000;
+const int VIEW_COUNT = 4;
+
+IPAddress gaugeIp;
+bool gaugeIpKnown = false;
+int failsInARow = 0;
+float inHg = 0;
+bool haveReading = false;
+unsigned long lastOkMs = 0, lastPollMs = 0, lastLevelsMs = 0, pumpOffSince = 0, lastTouchMs = 0;
+String lastError = "Connecting to WiFi";
+String wifiProblem = "No WiFi";
+
+// Settings in use: from the lines above, or saved by the web flasher.
+String wifiSsid, wifiPass, gaugeHost, ncHost, timeZone;
+int view = 0;                      // 0 dial, 1 number, 2 bar, 3 colour block
+bool touchWasDown = false;
+String lastDrawn = "";
+
+uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return lcd.color565(r, g, b); }
+
+bool fresh() { return haveReading && millis() - lastOkMs <= STALE_MS; }
+
+Zone zoneNow() {
+  if (!fresh()) return Z_OFF;
+  if (inHg <= GREEN_AT) return Z_GREEN;
+  if (inHg <= YELLOW_AT) return Z_YELLOW;
+  return Z_RED;
+}
+
+const char* zoneLabel(Zone z) {
+  switch (z) {
+    case Z_GREEN:  return "HOLDING";
+    case Z_YELLOW: return "MARGINAL";
+    case Z_RED:    return "TOO WEAK";
+    default:       return "NO SIGNAL";
+  }
+}
+
+uint16_t zoneColor(Zone z) {
+  switch (z) {
+    case Z_GREEN:  return rgb(63, 185, 80);
+    case Z_YELLOW: return rgb(245, 184, 61);
+    case Z_RED:    return rgb(229, 72, 77);
+    default:       return rgb(125, 138, 150);
+  }
+}
+
+// The clock shows when the gauge cannot be reached, or the vacuum has been
+// off for a while.
+bool clockMode() {
+  if (!fresh()) return true;
+  return pumpOffSince != 0 && millis() - pumpOffSince >= (unsigned long)CLOCK_AFTER_SEC * 1000UL;
+}
+
+// ---------- reading the gauge ----------
+
+bool jsonNumber(const String& json, const char* key, float& out) {
+  String pat = String("\"") + key + "\":";
+  int i = json.indexOf(pat);
+  if (i < 0) return false;
+  i += pat.length();
+  while (i < (int)json.length() && json[i] == ' ') i++;
+  int j = i;
+  while (j < (int)json.length() && (isDigit(json[j]) || json[j] == '-' || json[j] == '+' || json[j] == '.' || json[j] == 'e' || json[j] == 'E')) j++;
+  if (j == i) return false;
+  out = json.substring(i, j).toFloat();
+  return true;
+}
+
+bool resolveGauge() {
+  IPAddress ip;
+  if (ip.fromString(gaugeHost)) { gaugeIp = ip; gaugeIpKnown = true; return true; }
+  String name = gaugeHost;
+  if (name.endsWith(".local")) {
+    name.remove(name.length() - 6);
+    ip = MDNS.queryHost(name.c_str(), 1500);
+  } else {
+    WiFi.hostByName(gaugeHost.c_str(), ip);
+  }
+  if (ip == IPAddress(0, 0, 0, 0)) { gaugeIpKnown = false; return false; }
+  gaugeIp = ip;
+  gaugeIpKnown = true;
+  return true;
+}
+
+void pollGauge() {
+  if (WiFi.status() != WL_CONNECTED) { lastError = wifiProblem; return; }
+  if (!gaugeIpKnown && !resolveGauge()) { lastError = String("Cannot find ") + gaugeHost; return; }
+
+  HTTPClient http;
+  http.setConnectTimeout(1200);
+  http.setTimeout(1500);
+  http.setReuse(false);
+  bool ok = false;
+  if (http.begin(String("http://") + gaugeIp.toString() + "/api/vacuum")) {
+    int code = http.GET();
+    if (code == 200) {
+      float v;
+      if (jsonNumber(http.getString(), "inHg", v)) {
+        inHg = v;
+        haveReading = true;
+        lastOkMs = millis();
+        lastError = "";
+        ok = true;
+        if (v > PUMP_OFF_AT) { if (pumpOffSince == 0) pumpOffSince = millis() ? millis() : 1; }
+        else pumpOffSince = 0;
+      } else {
+        lastError = "Unexpected reply from the gauge";
+      }
+    } else if (code == 503) {
+      lastError = "Sensor not connected";
+    } else {
+      lastError = "No reply from the gauge";
+    }
+    http.end();
+  }
+  if (ok) failsInARow = 0;
+  else if (++failsInARow >= 6) { failsInARow = 0; gaugeIpKnown = false; }
+}
+
+void pollLevels() {
+  if (ncHost.length() == 0 || WiFi.status() != WL_CONNECTED) return;
+  HTTPClient http;
+  http.setConnectTimeout(1200);
+  http.setTimeout(1500);
+  if (http.begin(String("http://") + ncHost + ":" + NCSENDER_PORT + "/api/plugins/community.vacuum-gauge/settings")) {
+    if (http.GET() == 200) {
+      String body = http.getString();
+      float g, y;
+      if (jsonNumber(body, "greenAt", g) && jsonNumber(body, "yellowAt", y)) {
+        g = -fabs(g); y = -fabs(y);
+        if (y < g) { float t = y; y = g; g = t; }
+        GREEN_AT = g; YELLOW_AT = y;
+      }
+    }
+    http.end();
+  }
+}
+
+// ---------- drawing ----------
+
+const uint16_t C_BG = 0x10C4;      // dark blue-grey, close to rgb(18, 26, 34)
+
+float fracOf(float v) {
+  float f = -v / 30.0;
+  if (f < 0) f = 0;
+  if (f > 1) f = 1;
+  return f;
+}
+
+String numberText(Zone z) {
+  if (z == Z_OFF) return "--.-";
+  char buf[12];
+  snprintf(buf, sizeof(buf), "%.1f", inHg);
+  return String(buf);
+}
+
+// Smooth text from VacFont.h. Edges are blended between fg and bg.
+// cx, cy is the middle of the text. scale 1.0 = the size stored in the font.
+void smoothText(const VacFont& f, const String& text, int cx, int cy, float scale, uint16_t fg, uint16_t bg, bool leftAligned = false) {
+  static uint8_t* work = nullptr;
+  if (!work) {
+    uint32_t a = vacWorkSize(VAC_BIG), b = vacWorkSize(VAC_MED);
+    work = (uint8_t*)ps_malloc(a > b ? a : b);
+    if (!work) return;
+  }
+  // 16 colour steps from bg to fg
+  uint16_t lut[16];
+  int r0 = (bg >> 11) & 31, g0 = (bg >> 5) & 63, b0 = bg & 31;
+  int r1 = (fg >> 11) & 31, g1 = (fg >> 5) & 63, b1 = fg & 31;
+  for (int i = 0; i < 16; i++) {
+    lut[i] = (uint16_t)(((r0 + (r1 - r0) * i / 15) << 11) | ((g0 + (g1 - g0) * i / 15) << 5) | (b0 + (b1 - b0) * i / 15));
+  }
+  float x = leftAligned ? cx : cx - vacTextWidth(f, text.c_str(), scale) / 2;
+  float y = cy + f.capHeight * scale / 2;
+  canvas.startWrite();
+  vacDrawText(f, text.c_str(), x, y, scale, work, [&](int px, int py, uint8_t a) {
+    if (px >= 0 && py >= 0 && px < W && py < H) canvas.writePixel(px, py, lut[a]);
+  });
+  canvas.endWrite();
+}
+
+// Large text. zoom 4.0 is the biggest number size (about 210 px tall digits).
+void bigText(const String& text, int cx, int cy, float zoom, uint16_t fg, uint16_t bg) {
+  bool digitsOnly = true;
+  for (unsigned i = 0; i < text.length(); i++) if (!strchr("-.0123456789:", text[i])) digitsOnly = false;
+  if (digitsOnly && zoom > 1.6) smoothText(VAC_BIG, text, cx, cy, zoom / 4.0f, fg, bg);
+  else smoothText(VAC_MED, text, cx, cy, zoom / 1.25f, fg, bg);
+}
+
+// Medium text (px = letter size, 40 or 56), smooth.
+void midText(const String& text, int x, int y, int px, uint16_t fg, uint16_t bg, bool leftAligned = false) {
+  smoothText(VAC_MED, text, x, y, px / 90.0f, fg, bg, leftAligned);
+}
+
+void label(const String& text, int x, int y, const lgfx::IFont* font, uint16_t color, textdatum_t datum) {
+  canvas.setFont(font);
+  canvas.setTextColor(color);
+  canvas.setTextDatum(datum);
+  canvas.drawString(text, x, y);
+}
+
+void drawStatus(Zone z, uint16_t fg) {
+  canvas.fillCircle(46, 52, 18, zoneColor(z));
+  midText(zoneLabel(z), 80, 54, 40, fg, C_BG, true);
+}
+
+String unitText(Zone z) { return z == Z_OFF && lastError.length() ? lastError : String("inHg"); }
+
+// View 1: half-circle dial
+void drawDial(Zone z) {
+  const int cx = 512, cy = 452, rOut = 410, rIn = 340;
+  uint16_t fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  canvas.fillSprite(C_BG);
+
+  float aY = 180 + fracOf(YELLOW_AT) * 180, aG = 180 + fracOf(GREEN_AT) * 180;
+  canvas.fillArc(cx, cy, rIn, rOut, 180, aY, rgb(229, 72, 77));
+  canvas.fillArc(cx, cy, rIn, rOut, aY, aG, rgb(245, 184, 61));
+  canvas.fillArc(cx, cy, rIn, rOut, aG, 360, rgb(63, 185, 80));
+
+  for (int v = 5; v <= 25; v += 5) {
+    float a = (180 + (v / 30.0) * 180) * DEG_TO_RAD;
+    canvas.drawWideLine(cx + cos(a) * (rIn - 10), cy + sin(a) * (rIn - 10), cx + cos(a) * (rIn - 34), cy + sin(a) * (rIn - 34), 2, muted);
+    label(String(v), cx + cos(a) * (rIn - 68), cy + sin(a) * (rIn - 68), &fonts::DejaVu24, muted, middle_center);
+  }
+
+  float a = (180 + (z == Z_OFF ? 0 : fracOf(inHg)) * 180) * DEG_TO_RAD;
+  float tx = cx + cos(a) * 300, ty = cy + sin(a) * 300;
+  float px = -sin(a) * 16, py = cos(a) * 16;
+  canvas.fillTriangle(tx, ty, cx + px, cy + py, cx - px, cy - py, fg);
+  canvas.fillCircle(cx, cy, 30, fg);
+
+  canvas.fillCircle(34, 36, 14, zoneColor(z));
+  label(zoneLabel(z), 60, 38, &fonts::DejaVu24, fg, middle_left);
+
+  bigText(numberText(z), 470, 544, 1.25, fg, C_BG);
+  label(unitText(z), 660, 560, &fonts::DejaVu24, muted, middle_left);
+}
+
+// View 2: big number
+void drawNumber(Zone z) {
+  uint16_t fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  canvas.fillSprite(C_BG);
+  drawStatus(z, fg);
+  bigText(numberText(z), W / 2, 290, 3.6, fg, C_BG);
+  midText(unitText(z), W / 2, 470, 40, muted, C_BG);
+  canvas.fillRoundRect(48, 530, W - 96, 34, 17, zoneColor(z));
+}
+
+// View 3: number with a coloured bar
+void drawBar(Zone z) {
+  uint16_t fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  canvas.fillSprite(C_BG);
+  drawStatus(z, fg);
+  bigText(numberText(z), W / 2, 250, 3.2, fg, C_BG);
+  midText(unitText(z), W / 2, 410, 40, muted, C_BG);
+
+  const int x0 = 48, bw = W - 96, y0 = 480, bh = 64;
+  int xY = x0 + fracOf(YELLOW_AT) * bw, xG = x0 + fracOf(GREEN_AT) * bw;
+  canvas.fillRoundRect(x0, y0, bw, bh, 20, rgb(63, 185, 80));
+  canvas.fillRoundRect(x0, y0, xY - x0 + 20, bh, 20, rgb(229, 72, 77));
+  canvas.fillRect(xY, y0, xG - xY, bh, rgb(245, 184, 61));
+  int xm = x0 + (z == Z_OFF ? 0 : fracOf(inHg)) * bw;
+  canvas.fillRoundRect(xm - 12, y0 - 18, 24, bh + 36, 10, C_BG);
+  canvas.fillRoundRect(xm - 7, y0 - 14, 14, bh + 28, 7, fg);
+}
+
+// View 4: whole screen in the zone colour
+void drawBlock(Zone z) {
+  uint16_t bg = zoneColor(z);
+  uint16_t fg = (z == Z_GREEN || z == Z_YELLOW) ? rgb(11, 20, 16) : rgb(255, 255, 255);
+  canvas.fillSprite(bg);
+  bigText(zoneLabel(z), W / 2, 86, 1.25, fg, bg);
+  bigText(numberText(z), W / 2, 320, 4.0, fg, bg);
+  midText(unitText(z), W / 2, 536, 56, fg, bg);
+}
+
+// Clock, shown while the vacuum is off
+String clockText(bool& known) {
+  struct tm t;
+  known = getLocalTime(&t, 5);
+  if (!known) return "--:--";
+  char buf[12];
+  if (CLOCK_24H) strftime(buf, sizeof(buf), "%H:%M", &t);
+  else { strftime(buf, sizeof(buf), "%I:%M", &t); if (buf[0] == '0') memmove(buf, buf + 1, strlen(buf)); }
+  return String(buf);
+}
+
+String dateText() {
+  struct tm t;
+  if (!getLocalTime(&t, 5)) return WiFi.status() == WL_CONNECTED ? "Getting the time..." : "No WiFi";
+  char buf[40];
+  strftime(buf, sizeof(buf), "%A %e %B", &t);
+  return String(buf);
+}
+
+void drawClock(Zone z) {
+  uint16_t fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  canvas.fillSprite(C_BG);
+  bool known;
+  String t = clockText(known);
+  bigText(t, W / 2, 250, 4.0, fg, C_BG);
+  midText(dateText(), W / 2, 448, 56, muted, C_BG);
+
+  // Small vacuum line at the bottom
+  canvas.fillCircle(46, 548, 12, zoneColor(z));
+  String line = z == Z_OFF ? String("Gauge: ") + (lastError.length() ? lastError : String("no signal"))
+                           : String("Vacuum off   ") + numberText(z) + " inHg";
+  label(line, 72, 550, &fonts::DejaVu24, muted, middle_left);
+}
+
+// Redraw only when something on the screen has changed.
+void draw(bool force) {
+  Zone z = zoneNow();
+  bool clock = clockMode();
+  bool known;
+  String key = String(clock ? "C" : "G") + view + "|" + (int)z + "|" + numberText(z) + "|" + lastError + "|" +
+               (clock ? clockText(known) + dateText() : String("")) + "|" + String(GREEN_AT, 1) + String(YELLOW_AT, 1);
+  if (!force && key == lastDrawn) return;
+  lastDrawn = key;
+  if (clock) drawClock(z);
+  else switch (view) {
+    case 1:  drawNumber(z); break;
+    case 2:  drawBar(z);    break;
+    case 3:  drawBlock(z);  break;
+    default: drawDial(z);   break;
+  }
+  canvas.pushSprite(0, 0);
+}
+
+void message(const char* line1, const String& line2) {
+  canvas.fillSprite(C_BG);
+  midText(line1, W / 2, 260, 56, rgb(242, 245, 248), C_BG);
+  label(line2, W / 2, 340, &fonts::DejaVu24, rgb(154, 167, 179), middle_center);
+  canvas.pushSprite(0, 0);
+}
+
+// ---------- settings written by the web flasher ----------
+//
+// The flasher page writes a small block at the start of the unused data
+// partition ("spiffs" or "ffat"):
+//   "VDCFG2\0\0"  8 bytes
+//   id             4 bytes, a random number, new for every flash
+//   5 texts        WiFi name, password, gauge address, ncSender address,
+//                  time zone: 1 length byte + the text
+//   checksum       4 bytes, CRC-32 of everything before it
+// It is copied into the saved settings once per id.
+
+uint32_t vdCrc32(const uint8_t* data, size_t len) {
+  uint32_t crc = 0xFFFFFFFF;
+  for (size_t i = 0; i < len; i++) {
+    crc ^= data[i];
+    for (int b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320 & (uint32_t)(-(int32_t)(crc & 1)));
+  }
+  return ~crc;
+}
+
+// Reads the block. Returns false if there is none or it is damaged.
+bool vdParseFlashed(const uint8_t* buf, size_t size, uint32_t* id, String* texts) {
+  static const uint8_t MAGIC[8] = { 'V', 'D', 'C', 'F', 'G', '2', 0, 0 };
+  if (size < 21 || memcmp(buf, MAGIC, 8) != 0) return false;
+  size_t pos = 12;
+  const size_t maxLen[5] = { 32, 64, 63, 63, 63 };
+  for (int f = 0; f < 5; f++) {
+    if (pos + 1 > size) return false;
+    size_t len = buf[pos++];
+    if (len > maxLen[f] || pos + len + 4 > size) return false;
+    texts[f] = "";
+    for (size_t i = 0; i < len; i++) texts[f] += (char)buf[pos + i];
+    pos += len;
+  }
+  uint32_t want = (uint32_t)buf[pos] | ((uint32_t)buf[pos + 1] << 8) | ((uint32_t)buf[pos + 2] << 16) | ((uint32_t)buf[pos + 3] << 24);
+  if (vdCrc32(buf, pos) != want) return false;
+  *id = (uint32_t)buf[8] | ((uint32_t)buf[9] << 8) | ((uint32_t)buf[10] << 16) | ((uint32_t)buf[11] << 24);
+  return texts[0].length() > 0;
+}
+
+void importFlashedSettings() {
+  const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, NULL);
+  if (!part) part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_FAT, NULL);
+  if (!part) return;
+  static uint8_t buf[320];
+  if (esp_partition_read(part, 0, buf, sizeof(buf)) != ESP_OK) return;
+  uint32_t id = 0;
+  String texts[5];
+  if (!vdParseFlashed(buf, sizeof(buf), &id, texts)) return;
+  if (prefs.getBool("cfgset", false) && prefs.getUInt("cfgid", 0) == id) return;   // already taken over
+  prefs.putString("ssid", texts[0]);
+  prefs.putString("pass", texts[1]);
+  prefs.putString("gauge", texts[2]);
+  prefs.putString("ncsender", texts[3]);
+  prefs.putString("tz", texts[4]);
+  prefs.putUInt("cfgid", id);
+  prefs.putBool("cfgset", true);
+}
+
+// ---------- WiFi ----------
+
+bool waitWifi(unsigned long ms) {
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < ms) delay(200);
+  return WiFi.status() == WL_CONNECTED;
+}
+
+// Connects to WiFi. If that fails, it looks at which networks the board can
+// see and shows them on the screen, so the reason is clear.
+void connectWifi() {
+  WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+  if (waitWifi(15000)) return;
+
+  WiFi.disconnect();
+  delay(200);
+  int n = WiFi.scanNetworks();
+  String want = wifiSsid, wantLow = want; wantLow.toLowerCase();
+  String exact = "", similar = "";
+  for (int i = 0; i < n; i++) {
+    String s = WiFi.SSID(i), low = s; low.toLowerCase();
+    if (s == want) exact = s;
+    else if (low == wantLow) similar = s;
+  }
+
+  // Same name with different capital letters: use the real spelling.
+  if (exact == "" && similar != "") {
+    Serial.printf("[VacDisplay] WiFi name is really \"%s\"\n", similar.c_str());
+    WiFi.begin(similar.c_str(), wifiPass.c_str());
+    if (waitWifi(15000)) return;
+    exact = similar;
+  }
+
+  if (exact != "") wifiProblem = "WiFi password is wrong";
+  else if (n <= 0) wifiProblem = "No WiFi networks found";
+  else wifiProblem = String("WiFi \"") + want + "\" not found";
+  Serial.printf("[VacDisplay] %s\n", wifiProblem.c_str());
+
+  // Show what the board can see for 15 seconds.
+  lcd.fillScreen(C_BG);
+  lcd.setTextDatum(top_left);
+  lcd.setTextColor(TFT_WHITE);
+  lcd.setFont(&fonts::DejaVu40);
+  lcd.drawString(wifiProblem, 30, 20);
+  lcd.setFont(&fonts::DejaVu24);
+  lcd.drawString("Networks this board can see (2.4 GHz only):", 30, 90);
+  for (int i = 0; i < n && i < 12; i++) {
+    lcd.drawString(WiFi.SSID(i) + "   (" + String(WiFi.RSSI(i)) + " dBm)", 60, 135 + i * 36);
+  }
+  WiFi.scanDelete();
+  WiFi.begin(exact != "" ? exact.c_str() : wifiSsid.c_str(), wifiPass.c_str());
+  delay(15000);
+}
+
+// ---------- setup and loop ----------
+
+void setup() {
+  Serial.begin(115200);
+  delay(300);
+  Serial.println("\n[VacDisplay] starting");
+  Serial.printf("[VacDisplay] PSRAM: %u bytes free\n", (unsigned)ESP.getFreePsram());
+  boardBegin();
+  bool lcdOk = lcd.init();
+  Serial.printf("[VacDisplay] screen init: %s\n", lcdOk ? "ok" : "FAILED");
+  lcd.setRotation(0);
+
+  lcd.fillScreen(C_BG);
+  lcd.setFont(&fonts::DejaVu40);
+  lcd.setTextColor(TFT_WHITE);
+  lcd.setTextDatum(middle_center);
+  lcd.drawString("Vacuum Gauge", W / 2, H / 2 - 30);
+  Serial.println("[VacDisplay] start screen drawn");
+
+  canvas.setPsram(true);
+  canvas.setColorDepth(16);
+  if (!canvas.createSprite(W, H)) {
+    Serial.println("[VacDisplay] no memory for the screen buffer - is PSRAM enabled?");
+    lcd.setFont(&fonts::DejaVu24);
+    lcd.drawString("Not enough memory. In Arduino: Tools > PSRAM > Enabled", W / 2, H / 2 + 40);
+    while (true) delay(1000);
+  }
+  Serial.println("[VacDisplay] screen buffer ready");
+
+  prefs.begin("vacdisplay", false);
+  view = prefs.getInt("view", 0);
+  if (view < 0 || view >= VIEW_COUNT) view = 0;
+
+  // Settings typed into this file win. Otherwise use what the web flasher saved.
+  importFlashedSettings();
+  bool typedIn = strcmp(WIFI_SSID, "YOUR_WIFI_NAME") != 0 && WIFI_SSID[0] != 0;
+  wifiSsid  = typedIn ? String(WIFI_SSID) : prefs.getString("ssid", "");
+  wifiPass  = typedIn ? String(WIFI_PASSWORD) : prefs.getString("pass", "");
+  gaugeHost = typedIn ? String(GAUGE_HOST) : prefs.getString("gauge", "");
+  if (gaugeHost.length() == 0) gaugeHost = GAUGE_HOST;
+  ncHost    = NCSENDER_HOST[0] ? String(NCSENDER_HOST) : prefs.getString("ncsender", "");
+  timeZone  = typedIn ? String(TIME_ZONE) : prefs.getString("tz", "");
+  if (timeZone.length() == 0) timeZone = TIME_ZONE;
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname("vac-display");
+  WiFi.setSleep(false);
+  WiFi.setAutoReconnect(true);
+  if (wifiSsid.length() == 0) {
+    wifiProblem = "No WiFi set: use the web flasher";
+    message("No WiFi set", "Set it with the web flasher");
+    delay(4000);
+  } else {
+    message("Vacuum Gauge", String("Connecting to ") + wifiSsid);
+    connectWifi();
+  }
+  MDNS.begin("vac-display");
+  configTzTime(timeZone.c_str(), "pool.ntp.org", "time.nist.gov");
+  if (WiFi.status() == WL_CONNECTED) lastError = "Looking for the gauge";
+  Serial.printf("[VacDisplay] WiFi: %s  address %s\n", WiFi.status() == WL_CONNECTED ? "connected" : "NOT connected", WiFi.localIP().toString().c_str());
+  draw(true);
+}
+
+void loop() {
+  unsigned long now = millis();
+
+  // A tap changes the gauge view (not while the clock is showing).
+  int32_t tx, ty;
+  bool down = lcd.getTouch(&tx, &ty) > 0;
+  if (down && !touchWasDown && now - lastTouchMs > 300) {
+    lastTouchMs = now;
+    if (!clockMode()) {
+      view = (view + 1) % VIEW_COUNT;
+      prefs.putInt("view", view);
+      draw(true);
+    }
+  }
+  touchWasDown = down;
+
+  if (now - lastPollMs >= POLL_MS) {
+    lastPollMs = now;
+    pollGauge();
+    draw(false);
+  }
+
+  if (lastLevelsMs == 0 || now - lastLevelsMs >= LEVELS_MS) {
+    lastLevelsMs = now ? now : 1;
+    pollLevels();
+  }
+
+  delay(10);
+}
