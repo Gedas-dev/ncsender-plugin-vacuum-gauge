@@ -1,6 +1,6 @@
-// Builds the block of WiFi settings that the flasher writes next to the
-// firmware. The gauge reads it at start-up (see "WiFi settings written by the
-// web flasher" in VacGauge.ino for the layout).
+// Builds the block of settings that the flasher writes next to the firmware.
+// The gauge reads it at start-up (see "settings written by the web flasher"
+// in VacGauge.ino for the layout).
 
 function crc32(bytes) {
   let crc = 0xFFFFFFFF;
@@ -11,7 +11,16 @@ function crc32(bytes) {
   return (~crc) >>> 0;
 }
 
-// Returns a problem as text, or '' when the values can be used.
+// Pins that can read the sensor while WiFi is on (ADC1), per chip.
+export const SENSOR_PINS = {
+  'ESP32': [32, 33, 34, 35, 36, 39],
+  'ESP32-S2': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  'ESP32-S3': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  'ESP32-C3': [0, 1, 2, 3, 4],
+  'ESP32-C6': [0, 1, 2, 3, 4, 5, 6]
+};
+
+// Returns a problem with the WiFi fields as text, or '' when they can be used.
 export function checkSettings(ssid, pass, ip) {
   const enc = new TextEncoder();
   if (!ssid) return pass || ip ? 'Type the WiFi name, or clear the other fields.' : '';
@@ -25,16 +34,37 @@ export function checkSettings(ssid, pass, ip) {
   return '';
 }
 
+// pins = { sensor, led, ledType, button }; led and button may be null (not fitted).
+// ledType: 0 none, 1 colour (RGB), 2 plain on-when-HIGH, 3 plain on-when-LOW.
+export function checkPins(chip, pins) {
+  const ok = SENSOR_PINS[chip];
+  if (!ok) return 'This chip is not supported.';
+  const whole = (v) => Number.isInteger(v) && v >= 0 && v <= 48;
+  if (!whole(pins.sensor)) return 'Type the sensor pin number.';
+  if (!ok.includes(pins.sensor)) return 'On an ' + chip + ' the sensor must be on one of these pins: ' + ok.join(', ') + '.';
+  if (pins.ledType !== 0 && !whole(pins.led)) return 'Type the light pin number, or set the light to None.';
+  if (pins.button !== null && !whole(pins.button)) return 'The button pin is not valid. Leave it empty for no button.';
+  if (pins.ledType !== 0 && pins.led === pins.sensor) return 'The light and the sensor cannot use the same pin.';
+  if (pins.button !== null && pins.button === pins.sensor) return 'The button and the sensor cannot use the same pin.';
+  if (pins.button !== null && pins.ledType !== 0 && pins.button === pins.led) return 'The button and the light cannot use the same pin.';
+  return '';
+}
+
 // One flash sector (4096 bytes), unused space filled with 0xFF.
-export function buildSettingsBlock(ssid, pass, ip, id) {
+export function buildSettingsBlock(ssid, pass, ip, pins, id) {
   const enc = new TextEncoder();
   const texts = [enc.encode(ssid), enc.encode(pass), enc.encode(ip)];
   const out = new Uint8Array(4096).fill(0xFF);
-  out.set([0x56, 0x47, 0x43, 0x46, 0x47, 0x31, 0, 0], 0);            // "VGCFG1\0\0"
+  out.set([0x56, 0x47, 0x43, 0x46, 0x47, 0x32, 0, 0], 0);            // "VGCFG2\0\0"
   if (id === undefined) id = crypto.getRandomValues(new Uint32Array(1))[0];
   new DataView(out.buffer).setUint32(8, id >>> 0, true);
   let pos = 12;
   for (const t of texts) { out[pos++] = t.length; out.set(t, pos); pos += t.length; }
+  const noLed = pins.ledType === 0 || pins.led === null;
+  out[pos++] = pins.sensor;
+  out[pos++] = noLed ? 255 : pins.led;
+  out[pos++] = noLed ? 0 : pins.ledType;
+  out[pos++] = pins.button === null ? 255 : pins.button;
   new DataView(out.buffer).setUint32(pos, crc32(out.subarray(0, pos)), true);
   return out;
 }

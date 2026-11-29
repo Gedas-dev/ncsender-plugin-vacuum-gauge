@@ -1,8 +1,9 @@
 ## What's Changed
 
 ### ✨ New
-- **Web flasher for the ATOM Lite:** program the gauge from Chrome or Edge with a USB cable, no Arduino needed: https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/
-- **WiFi on the flasher page:** type your WiFi name, password and an optional fixed address; they are written to the ATOM with the firmware (gauge firmware 1.4)
+- **Web flasher:** program the gauge from Chrome or Edge with a USB cable, no Arduino needed: https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/
+- **WiFi on the flasher page:** type your WiFi name, password and an optional fixed address; they are written to the board with the firmware
+- **More boards (gauge firmware 1.5):** the flasher identifies the chip and also supports ESP32, ESP32-S2, ESP32-S3, ESP32-C3 and ESP32-C6 boards, with the sensor, light and button pins chosen on the page. The ATOM Lite stays the tested board
 - **WiFi setup from a phone:** a gauge without WiFi starts its own network `VacGauge-Setup` with a setup page. Hold the ATOM's button 5 seconds to erase the saved WiFi
 
 ### 🔁 From 1.5.0 and 1.4

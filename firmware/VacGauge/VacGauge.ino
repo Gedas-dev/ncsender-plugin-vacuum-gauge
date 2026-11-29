@@ -1,6 +1,8 @@
 /*
  * VacGauge - WiFi vacuum gauge for a CNC vacuum table
- * Board:  M5Stack ATOM Lite (ESP32-PICO-D4)
+ * Board:  M5Stack ATOM Lite (ESP32-PICO-D4). Also runs on other ESP32,
+ *         ESP32-S2, ESP32-S3, ESP32-C3 and ESP32-C6 boards: set the pins below,
+ *         or choose them on the web flasher page.
  * Sensor: M5Stack Tube Pressure Unit (U130), analog, -100..+200 kPa
  *         plugged into the Atom's Grove port (signal on G32)
  *
@@ -20,7 +22,7 @@
  *   3. Leave everything empty. The gauge then starts its own WiFi network
  *      "VacGauge-Setup". Join it with a phone, and a page opens where you
  *      pick your WiFi and type the password.
- * To start over, hold the ATOM's button for 5 seconds: the saved WiFi is
+ * To start over, hold the board's button for 5 seconds: the saved WiFi is
  * erased and setup mode starts again.
  *
  * Arduino IDE: Boards Manager -> "esp32 by Espressif Systems",
@@ -34,7 +36,7 @@
 #include <Preferences.h>
 #include <esp_partition.h>
 
-#define FW_VERSION "1.4"
+#define FW_VERSION "1.5"
 
 // ---------------- settings you change ----------------
 // Leave the WiFi lines as they are to set WiFi from a phone (setup mode).
@@ -53,11 +55,44 @@ const float LED_GREEN_AT  = -15.0;  // inHg: green at this vacuum or stronger
 const float LED_YELLOW_AT = -8.0;   // inHg: yellow down to here, red if weaker
 // ------------------------------------------------------
 
-// ATOM Lite pins
-const int PIN_SENSOR = 32;   // Grove white wire (ADC1, works with WiFi on)
-const int PIN_LED    = 27;   // built-in RGB LED
-const int PIN_BUTTON = 39;   // the button under the LED (pressed = LOW)
-const int LED_LEVEL  = 24;   // 0-255, the LED is very bright
+// ---------------- pins ----------------
+// Used when the web flasher did not set them. -1 = not fitted.
+// Light types: 0 none, 1 colour (RGB) LED, 2 plain LED that is on when the
+// pin is HIGH, 3 plain LED that is on when the pin is LOW.
+// The sensor pin must be an ADC1 pin (ADC2 does not work while WiFi is on).
+#if CONFIG_IDF_TARGET_ESP32          // M5Stack ATOM Lite
+const int DEFAULT_SENSOR = 32;       // Grove white wire
+const int DEFAULT_LED    = 27;       // built-in RGB LED
+const int DEFAULT_LED_TYPE = 1;
+const int DEFAULT_BUTTON = 39;       // the button under the LED (pressed = LOW)
+#elif CONFIG_IDF_TARGET_ESP32S3      // ESP32-S3 dev board
+const int DEFAULT_SENSOR = 4;
+const int DEFAULT_LED    = 48;
+const int DEFAULT_LED_TYPE = 1;
+const int DEFAULT_BUTTON = 0;        // BOOT button
+#elif CONFIG_IDF_TARGET_ESP32S2      // ESP32-S2 mini
+const int DEFAULT_SENSOR = 3;
+const int DEFAULT_LED    = 15;
+const int DEFAULT_LED_TYPE = 2;
+const int DEFAULT_BUTTON = 0;
+#elif CONFIG_IDF_TARGET_ESP32C3      // ESP32-C3 Super Mini
+const int DEFAULT_SENSOR = 3;
+const int DEFAULT_LED    = 8;
+const int DEFAULT_LED_TYPE = 3;
+const int DEFAULT_BUTTON = 9;
+#elif CONFIG_IDF_TARGET_ESP32C6      // ESP32-C6 dev board
+const int DEFAULT_SENSOR = 2;
+const int DEFAULT_LED    = 8;
+const int DEFAULT_LED_TYPE = 1;
+const int DEFAULT_BUTTON = 9;
+#else
+#error "This chip is not supported. Use an ESP32, ESP32-S2, ESP32-S3, ESP32-C3 or ESP32-C6."
+#endif
+const int LED_LEVEL  = 24;   // 0-255, a colour LED is very bright
+
+// Pins in use: the defaults above, or what the web flasher saved.
+int pinSensor = DEFAULT_SENSOR, pinLed = DEFAULT_LED, ledType = DEFAULT_LED_TYPE, pinButton = DEFAULT_BUTTON;
+bool plainLedOn = false;
 
 // Tube Pressure Unit: 0.1 V = -100 kPa, 1.1 V = atmosphere, 3.1 V = +200 kPa
 const float KPA_PER_VOLT = 100.0;
@@ -86,16 +121,32 @@ unsigned long wifiDownSince = 0;
 bool staticIpDone = false;
 
 void setLed(uint8_t r, uint8_t g, uint8_t b) {
+  if (pinLed < 0 || ledType == 0) return;
+  if (ledType == 1) {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
-  rgbLedWrite(PIN_LED, r, g, b);
+    rgbLedWrite(pinLed, r, g, b);
 #else
-  neopixelWrite(PIN_LED, r, g, b);
+    neopixelWrite(pinLed, r, g, b);
 #endif
+    return;
+  }
+  // plain LED: on for any colour
+  bool on = r || g || b;
+  digitalWrite(pinLed, (ledType == 3) ? !on : on);
 }
+
+// A plain LED cannot show colours, so it blinks instead:
+//   on = good, slow blink = marginal, short flash = too weak,
+//   fast blink = no WiFi, setup mode, or no sensor.
+void plainLed(int onMs, int periodMs) {
+  bool on = periodMs == 0 ? onMs > 0 : (int)(millis() % periodMs) < onMs;
+  setLed(on ? LED_LEVEL : 0, 0, 0);
+}
+bool plainLedFitted() { return ledType == 2 || ledType == 3; }
 
 float readVolts() {
   uint32_t mv = 0;
-  for (int i = 0; i < 16; i++) mv += analogReadMilliVolts(PIN_SENSOR);
+  for (int i = 0; i < 16; i++) mv += analogReadMilliVolts(pinSensor);
   return (mv / 16.0) / 1000.0;
 }
 
@@ -153,11 +204,11 @@ void handleVacuum() {
   }
   // "ip" lets the ncSender plugin talk to the gauge by address, so it does not
   // depend on the .local name being looked up again every few minutes.
-  char buf[280];
+  char buf[340];
   snprintf(buf, sizeof(buf),
-    "{\"inHg\":%.2f,\"kPa\":%.2f,\"volts\":%.3f,\"zeroOffsetKpa\":%.2f,\"rssi\":%d,\"uptimeSec\":%lu,\"name\":\"%s\",\"ip\":\"%s\",\"fw\":\"" FW_VERSION "\"}",
+    "{\"inHg\":%.2f,\"kPa\":%.2f,\"volts\":%.3f,\"zeroOffsetKpa\":%.2f,\"rssi\":%d,\"uptimeSec\":%lu,\"name\":\"%s\",\"ip\":\"%s\",\"fw\":\"" FW_VERSION "\",\"chip\":\"" CONFIG_IDF_TARGET "\",\"sensorPin\":%d}",
     currentInHg(), currentKpa(), filteredVolts, zeroOffsetKpa, (int)WiFi.RSSI(), millis() / 1000UL, HOSTNAME,
-    WiFi.localIP().toString().c_str());
+    WiFi.localIP().toString().c_str(), pinSensor);
   server.send(200, "application/json", buf);
 }
 
@@ -207,13 +258,14 @@ async function z(){const r=await fetch('/api/zero',{method:'POST'});const j=awai
 setInterval(t,500);t();
 </script></body></html>)HTML";
 
-// ---------------- WiFi settings written by the web flasher ----------------
+// ---------------- settings written by the web flasher ----------------
 //
 // The flasher page writes a small block at the start of the unused "spiffs"
 // data partition:
-//   "VGCFG1\0\0"  8 bytes
+//   "VGCFG2\0\0"  8 bytes
 //   id             4 bytes, a random number, new for every flash
 //   3 texts        WiFi name, password, fixed address: 1 length byte + the text
+//   4 pin bytes    sensor pin, light pin, light type, button pin (255 = not fitted)
 //   checksum       4 bytes, CRC-32 of everything before it
 // It is copied into the saved settings once per id, so settings changed later
 // from the phone page are not overwritten at the next power-on.
@@ -228,24 +280,28 @@ uint32_t vgCrc32(const uint8_t* data, size_t len) {
 }
 
 // Reads the block. Returns false if there is none or it is damaged.
-bool vgParseFlashed(const uint8_t* buf, size_t size, uint32_t* id, String* ssid, String* pass, String* ip) {
-  static const uint8_t MAGIC[8] = { 'V', 'G', 'C', 'F', 'G', '1', 0, 0 };
-  if (size < 19 || memcmp(buf, MAGIC, 8) != 0) return false;
+// pins[4] = sensor pin, light pin, light type, button pin.
+bool vgParseFlashed(const uint8_t* buf, size_t size, uint32_t* id, String* ssid, String* pass, String* ip, uint8_t* pins) {
+  static const uint8_t MAGIC[8] = { 'V', 'G', 'C', 'F', 'G', '2', 0, 0 };
+  if (size < 23 || memcmp(buf, MAGIC, 8) != 0) return false;
   size_t pos = 12;
   String* out[3] = { ssid, pass, ip };
   const size_t maxLen[3] = { 32, 64, 15 };
   for (int f = 0; f < 3; f++) {
     if (pos + 1 > size) return false;
     size_t len = buf[pos++];
-    if (len > maxLen[f] || pos + len + 4 > size) return false;
+    if (len > maxLen[f] || pos + len + 8 > size) return false;
     *out[f] = "";
     for (size_t i = 0; i < len; i++) *out[f] += (char)buf[pos + i];
     pos += len;
   }
+  if (pos + 8 > size) return false;
+  for (int i = 0; i < 4; i++) pins[i] = buf[pos + i];
+  pos += 4;
   uint32_t want = (uint32_t)buf[pos] | ((uint32_t)buf[pos + 1] << 8) | ((uint32_t)buf[pos + 2] << 16) | ((uint32_t)buf[pos + 3] << 24);
   if (vgCrc32(buf, pos) != want) return false;
   *id = (uint32_t)buf[8] | ((uint32_t)buf[9] << 8) | ((uint32_t)buf[10] << 16) | ((uint32_t)buf[11] << 24);
-  return ssid->length() > 0;
+  return pins[0] != 255 && pins[2] <= 3;
 }
 
 // Copies new settings from the flasher into the saved settings.
@@ -256,14 +312,33 @@ void importFlashedSettings() {
   if (esp_partition_read(part, 0, buf, sizeof(buf)) != ESP_OK) return;
   uint32_t id = 0;
   String ssid, pass, ip;
-  if (!vgParseFlashed(buf, sizeof(buf), &id, &ssid, &pass, &ip)) return;
+  uint8_t pins[4];
+  if (!vgParseFlashed(buf, sizeof(buf), &id, &ssid, &pass, &ip, pins)) return;
   if (prefs.getBool("cfgset", false) && prefs.getUInt("cfgid", 0) == id) return;   // already taken over
-  prefs.putString("ssid", ssid);
-  prefs.putString("pass", pass);
-  prefs.putString("ip", ip);
+  prefs.putUChar("pSensor", pins[0]);
+  prefs.putUChar("pLed", pins[1]);
+  prefs.putUChar("pLedType", pins[2]);
+  prefs.putUChar("pButton", pins[3]);
+  prefs.putBool("pinsSet", true);
+  if (ssid.length()) {            // no WiFi typed on the flasher: keep the saved one
+    prefs.putString("ssid", ssid);
+    prefs.putString("pass", pass);
+    prefs.putString("ip", ip);
+  }
   prefs.putUInt("cfgid", id);
   prefs.putBool("cfgset", true);
-  Serial.printf("WiFi settings from the flasher saved (network \"%s\").\n", ssid.c_str());
+  Serial.println("Settings from the flasher saved.");
+}
+
+// Pins saved by the flasher replace the defaults.
+void loadPins() {
+  if (!prefs.getBool("pinsSet", false)) return;
+  uint8_t v;
+  v = prefs.getUChar("pSensor", 255);  if (v != 255) pinSensor = v;
+  v = prefs.getUChar("pLed", 255);     pinLed = (v == 255) ? -1 : v;
+  ledType = prefs.getUChar("pLedType", 0);
+  v = prefs.getUChar("pButton", 255);  pinButton = (v == 255) ? -1 : v;
+  if (pinLed < 0) ledType = 0;
 }
 
 // ---------------- setup mode: choose the WiFi from a phone ----------------
@@ -397,13 +472,22 @@ void handleNotFound() {
 }
 
 void updateLed() {
-  if (setupMode && WiFi.status() != WL_CONNECTED) {
+  bool noWifi = WiFi.status() != WL_CONNECTED;
+  if (plainLedFitted()) {
+    if (noWifi || !sensorPresent()) { plainLed(100, 200); return; }      // fast blink
+    float p = currentInHg();
+    if (p <= LED_GREEN_AT)       plainLed(1, 0);                         // on
+    else if (p <= LED_YELLOW_AT) plainLed(1000, 2000);                   // slow blink
+    else                         plainLed(100, 2000);                    // short flash
+    return;
+  }
+  if (setupMode && noWifi) {
     bool on = (millis() / 400) % 2;
     uint8_t w = on ? LED_LEVEL : 0;
     setLed(w, w, w);                              // blinking white: setup mode
     return;
   }
-  if (WiFi.status() != WL_CONNECTED) {
+  if (noWifi) {
     bool on = (millis() / 400) % 2;
     setLed(0, 0, on ? LED_LEVEL : 0);            // blinking blue: no WiFi
     return;
@@ -421,17 +505,23 @@ void updateLed() {
 
 void setup() {
   Serial.begin(115200);
-  setLed(0, 0, LED_LEVEL);
-
-  analogSetPinAttenuation(PIN_SENSOR, ADC_11db);   // full 0-3.1 V range
-
   prefs.begin("vacgauge", false);
   zeroOffsetKpa = prefs.getFloat("zero", 0.0);
 
-  pinMode(PIN_BUTTON, INPUT);
-  bootMs = millis();
-
   importFlashedSettings();
+  loadPins();
+
+  if (plainLedFitted()) pinMode(pinLed, OUTPUT);
+  setLed(0, 0, LED_LEVEL);
+  analogSetPinAttenuation(pinSensor, ADC_11db);    // widest input range
+  if (pinButton >= 0) {
+#if CONFIG_IDF_TARGET_ESP32
+    pinMode(pinButton, pinButton >= 34 ? INPUT : INPUT_PULLUP);   // pins 34-39 have no pull-up
+#else
+    pinMode(pinButton, INPUT_PULLUP);
+#endif
+  }
+  bootMs = millis();
 
   // WiFi typed into this file wins. Otherwise use the saved settings (from
   // the web flasher or the phone setup page).
@@ -496,7 +586,7 @@ void loop() {
   if (restartAt && now >= restartAt) ESP.restart();
 
   // Button held for 5 seconds: forget the saved WiFi and start setup mode.
-  if (digitalRead(PIN_BUTTON) == LOW) {
+  if (pinButton >= 0 && digitalRead(pinButton) == LOW) {
     if (buttonDownSince == 0) buttonDownSince = now;
     if (now - buttonDownSince > 5000) {
       prefs.remove("ssid");

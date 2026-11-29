@@ -1,6 +1,6 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.5.1** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher for the ATOM](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)
+**Version 1.5.1** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)
 
 A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressure sensor on the vacuum line, and a plugin shows the reading inside [ncSender](https://github.com/siganberg/ncSender). If the vacuum drops during a job it can warn you, feed-hold, pause and park Z with the spindle stopped, or stop the job and raise Z to your Safe Z height.
 
@@ -18,7 +18,8 @@ Pin it and it stays on the main screen of every device, also after a restart and
 
 ## New
 
-- **Web flasher:** program the ATOM Lite from your browser with a USB cable. Type your WiFi on the page; no Arduino needed.
+- **Web flasher:** program the gauge from your browser with a USB cable. Type your WiFi on the page; no Arduino needed.
+- **More boards:** besides the ATOM Lite, the flasher works with ESP32, ESP32-S2, ESP32-S3, ESP32-C3 and ESP32-C6 boards. It identifies the chip and you choose the pins.
 - **WiFi setup from a phone:** a gauge without WiFi starts its own network `VacGauge-Setup` with a setup page.
 - **Pin = check on, unpin = off:** the vacuum check only runs while the mini gauge is pinned, so you can run jobs with other clamping.
 - **Raise Z to Safe Z:** "Stop job + raise Z" goes to the Safe Z height set in ncSender.
@@ -36,20 +37,22 @@ Pin it and it stays on the main screen of every device, also after a restart and
 2. **Plugin:** download the plugin zip from the [latest release](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest). In ncSender open **Plugins -> Install from a ZIP file**. Do not unzip it.
 3. **Set up:** open **Tools -> Vacuum Gauge**. With the pump off, click **Zero sensor**. Set your green and red levels and click **Save**.
 
-### Flash the ATOM from your browser (no Arduino)
+### Flash the gauge from your browser (no Arduino)
 
 **[Open the Vacuum Gauge Flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)** in Chrome or Edge on a computer.
 
-1. Connect the ATOM Lite with a USB-C data cable.
-2. Type your WiFi name and password on the page. A fixed address is optional.
-3. Click **Connect**, pick the ATOM's port, then click **Flash firmware**. It takes about two minutes.
-4. The ATOM joins your WiFi. Its light shows green, yellow or red for the vacuum.
+1. Connect the board with a USB data cable and click **Connect**. The page identifies the chip (ESP32, S2, S3, C3 or C6).
+2. Choose your board. For an ATOM Lite nothing else is needed; for other boards check the sensor, light and button pins.
+3. Type your WiFi name and password. A fixed address is optional.
+4. Click **Flash firmware**. It takes about two minutes, then the gauge joins your WiFi.
 
-The WiFi settings are written to the ATOM with the firmware. They stay in your browser and are not sent anywhere else.
+The settings are written to the board with the firmware. They stay in your browser and are not sent anywhere else.
 
-No WiFi typed, or the light blinks white? The ATOM has started its own network `VacGauge-Setup`. Join it with a phone and set the WiFi on the page that opens (or open `http://192.168.4.1`). To erase the saved WiFi, hold the ATOM's button for 5 seconds.
+On a board other than the ATOM Lite, wire the sensor by hand: red to 5V, black to GND, white (signal) to the sensor pin. The project is built and tested on the ATOM Lite; other boards are supported by the flasher but less tested.
 
-Prefer Arduino? Open [`firmware/VacGauge/VacGauge.ino`](firmware/VacGauge/VacGauge.ino), select board **M5Atom**, type the WiFi name and password at the top, and upload.
+No WiFi typed, or it was wrong? The gauge starts its own network `VacGauge-Setup`. Join it with a phone and set the WiFi on the page that opens (or open `http://192.168.4.1`). To erase the saved WiFi, hold the board's button for 5 seconds.
+
+Prefer Arduino? Open [`firmware/VacGauge/VacGauge.ino`](firmware/VacGauge/VacGauge.ino), select your board (**M5Atom** for the ATOM Lite), type the WiFi name and password at the top, and upload.
 
 ### Use the IP address, not the name
 
