@@ -1,248 +1,284 @@
 {
-  "name": "Vacuum Gauge",
-  "version": "1.5",
-  "builds": {
-    "ESP32": {
-      "settingsAddress": 2686976,
-      "parts": [
+  "firmwares": [
+    {
+      "id": "gauge",
+      "name": "Vacuum Gauge",
+      "version": "1.5",
+      "description": "The gauge itself: M5Stack ATOM Lite with the Tube Pressure Unit. Also for other ESP32, S2, S3, C3 and C6 boards.",
+      "builds": {
+        "ESP32": {
+          "settingsAddress": 2686976,
+          "parts": [
+            {
+              "path": "firmware/vacgauge-1.5/ESP32/bootloader.bin",
+              "address": 4096
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32/partitions.bin",
+              "address": 32768
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32/boot_app0.bin",
+              "address": 57344
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32/app.bin",
+              "address": 65536
+            }
+          ]
+        },
+        "ESP32-S2": {
+          "settingsAddress": 2686976,
+          "parts": [
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-S2/bootloader.bin",
+              "address": 4096
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-S2/partitions.bin",
+              "address": 32768
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-S2/boot_app0.bin",
+              "address": 57344
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-S2/app.bin",
+              "address": 65536
+            }
+          ]
+        },
+        "ESP32-S3": {
+          "settingsAddress": 2686976,
+          "parts": [
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-S3/bootloader.bin",
+              "address": 0
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-S3/partitions.bin",
+              "address": 32768
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-S3/boot_app0.bin",
+              "address": 57344
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-S3/app.bin",
+              "address": 65536
+            }
+          ]
+        },
+        "ESP32-C3": {
+          "settingsAddress": 2686976,
+          "parts": [
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-C3/bootloader.bin",
+              "address": 0
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-C3/partitions.bin",
+              "address": 32768
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-C3/boot_app0.bin",
+              "address": 57344
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-C3/app.bin",
+              "address": 65536
+            }
+          ]
+        },
+        "ESP32-C6": {
+          "settingsAddress": 2686976,
+          "parts": [
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-C6/bootloader.bin",
+              "address": 0
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-C6/partitions.bin",
+              "address": 32768
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-C6/boot_app0.bin",
+              "address": 57344
+            },
+            {
+              "path": "firmware/vacgauge-1.5/ESP32-C6/app.bin",
+              "address": 65536
+            }
+          ]
+        }
+      },
+      "boards": [
         {
-          "path": "firmware/vacgauge-1.5/ESP32/bootloader.bin",
-          "address": 4096
+          "chip": "ESP32",
+          "name": "M5Stack ATOM Lite",
+          "sensor": 32,
+          "led": 27,
+          "ledType": 1,
+          "button": 39,
+          "wiring": "Plug the sensor into the Grove port. No other wiring."
         },
         {
-          "path": "firmware/vacgauge-1.5/ESP32/partitions.bin",
-          "address": 32768
+          "chip": "ESP32",
+          "name": "ESP32 dev board (DevKit, WROOM)",
+          "sensor": 34,
+          "led": 2,
+          "ledType": 2,
+          "button": 0,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
         },
         {
-          "path": "firmware/vacgauge-1.5/ESP32/boot_app0.bin",
-          "address": 57344
+          "chip": "ESP32-S2",
+          "name": "ESP32-S2 mini",
+          "sensor": 3,
+          "led": 15,
+          "ledType": 2,
+          "button": 0,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
         },
         {
-          "path": "firmware/vacgauge-1.5/ESP32/app.bin",
-          "address": 65536
+          "chip": "ESP32-S3",
+          "name": "ESP32-S3 dev board (DevKitC)",
+          "sensor": 4,
+          "led": 48,
+          "ledType": 1,
+          "button": 0,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
+        },
+        {
+          "chip": "ESP32-S3",
+          "name": "ESP32-S3 Super Mini",
+          "sensor": 4,
+          "led": 48,
+          "ledType": 1,
+          "button": 0,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
+        },
+        {
+          "chip": "ESP32-S3",
+          "name": "ESP32-S3 Zero",
+          "sensor": 4,
+          "led": 21,
+          "ledType": 1,
+          "button": 0,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
+        },
+        {
+          "chip": "ESP32-C3",
+          "name": "ESP32-C3 Super Mini",
+          "sensor": 3,
+          "led": 8,
+          "ledType": 3,
+          "button": 9,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
+        },
+        {
+          "chip": "ESP32-C3",
+          "name": "ESP32-C3 dev board (DevKitM)",
+          "sensor": 3,
+          "led": 8,
+          "ledType": 1,
+          "button": 9,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
+        },
+        {
+          "chip": "ESP32-C6",
+          "name": "ESP32-C6 dev board (DevKitC)",
+          "sensor": 2,
+          "led": 8,
+          "ledType": 1,
+          "button": 9,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
+        },
+        {
+          "chip": "ESP32-C6",
+          "name": "ESP32-C6 Super Mini",
+          "sensor": 2,
+          "led": 8,
+          "ledType": 1,
+          "button": 9,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
+        },
+        {
+          "chip": "ESP32",
+          "name": "Other ESP32 board (set the pins yourself)",
+          "sensor": 34,
+          "led": null,
+          "ledType": 0,
+          "button": null,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
+        },
+        {
+          "chip": "ESP32-S2",
+          "name": "Other ESP32-S2 board (set the pins yourself)",
+          "sensor": 3,
+          "led": null,
+          "ledType": 0,
+          "button": null,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
+        },
+        {
+          "chip": "ESP32-S3",
+          "name": "Other ESP32-S3 board (set the pins yourself)",
+          "sensor": 4,
+          "led": null,
+          "ledType": 0,
+          "button": null,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
+        },
+        {
+          "chip": "ESP32-C3",
+          "name": "Other ESP32-C3 board (set the pins yourself)",
+          "sensor": 3,
+          "led": null,
+          "ledType": 0,
+          "button": null,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
+        },
+        {
+          "chip": "ESP32-C6",
+          "name": "Other ESP32-C6 board (set the pins yourself)",
+          "sensor": 2,
+          "led": null,
+          "ledType": 0,
+          "button": null,
+          "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
         }
       ]
     },
-    "ESP32-S2": {
-      "settingsAddress": 2686976,
-      "parts": [
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-S2/bootloader.bin",
-          "address": 4096
-        },
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-S2/partitions.bin",
-          "address": 32768
-        },
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-S2/boot_app0.bin",
-          "address": 57344
-        },
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-S2/app.bin",
-          "address": 65536
+    {
+      "id": "display",
+      "name": "Shop Display",
+      "version": "1.1",
+      "description": "Optional screen that shows the vacuum anywhere in the shop: M5Stack CoreS3 Lite (also CoreS3 and CoreS3 SE).",
+      "device": "M5Stack CoreS3 Lite",
+      "builds": {
+        "ESP32-S3": {
+          "settingsAddress": 6356992,
+          "parts": [
+            {
+              "path": "firmware/vacdisplay-1.1/ESP32-S3/bootloader.bin",
+              "address": 0
+            },
+            {
+              "path": "firmware/vacdisplay-1.1/ESP32-S3/partitions.bin",
+              "address": 32768
+            },
+            {
+              "path": "firmware/vacdisplay-1.1/ESP32-S3/boot_app0.bin",
+              "address": 57344
+            },
+            {
+              "path": "firmware/vacdisplay-1.1/ESP32-S3/app.bin",
+              "address": 65536
+            }
+          ]
         }
-      ]
-    },
-    "ESP32-S3": {
-      "settingsAddress": 2686976,
-      "parts": [
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-S3/bootloader.bin",
-          "address": 0
-        },
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-S3/partitions.bin",
-          "address": 32768
-        },
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-S3/boot_app0.bin",
-          "address": 57344
-        },
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-S3/app.bin",
-          "address": 65536
-        }
-      ]
-    },
-    "ESP32-C3": {
-      "settingsAddress": 2686976,
-      "parts": [
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-C3/bootloader.bin",
-          "address": 0
-        },
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-C3/partitions.bin",
-          "address": 32768
-        },
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-C3/boot_app0.bin",
-          "address": 57344
-        },
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-C3/app.bin",
-          "address": 65536
-        }
-      ]
-    },
-    "ESP32-C6": {
-      "settingsAddress": 2686976,
-      "parts": [
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-C6/bootloader.bin",
-          "address": 0
-        },
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-C6/partitions.bin",
-          "address": 32768
-        },
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-C6/boot_app0.bin",
-          "address": 57344
-        },
-        {
-          "path": "firmware/vacgauge-1.5/ESP32-C6/app.bin",
-          "address": 65536
-        }
-      ]
-    }
-  },
-  "boards": [
-    {
-      "chip": "ESP32",
-      "name": "M5Stack ATOM Lite",
-      "sensor": 32,
-      "led": 27,
-      "ledType": 1,
-      "button": 39,
-      "wiring": "Plug the sensor into the Grove port. No other wiring."
-    },
-    {
-      "chip": "ESP32",
-      "name": "ESP32 dev board (DevKit, WROOM)",
-      "sensor": 34,
-      "led": 2,
-      "ledType": 2,
-      "button": 0,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32-S2",
-      "name": "ESP32-S2 mini",
-      "sensor": 3,
-      "led": 15,
-      "ledType": 2,
-      "button": 0,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32-S3",
-      "name": "ESP32-S3 dev board (DevKitC)",
-      "sensor": 4,
-      "led": 48,
-      "ledType": 1,
-      "button": 0,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32-S3",
-      "name": "ESP32-S3 Super Mini",
-      "sensor": 4,
-      "led": 48,
-      "ledType": 1,
-      "button": 0,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32-S3",
-      "name": "ESP32-S3 Zero",
-      "sensor": 4,
-      "led": 21,
-      "ledType": 1,
-      "button": 0,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32-C3",
-      "name": "ESP32-C3 Super Mini",
-      "sensor": 3,
-      "led": 8,
-      "ledType": 3,
-      "button": 9,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32-C3",
-      "name": "ESP32-C3 dev board (DevKitM)",
-      "sensor": 3,
-      "led": 8,
-      "ledType": 1,
-      "button": 9,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32-C6",
-      "name": "ESP32-C6 dev board (DevKitC)",
-      "sensor": 2,
-      "led": 8,
-      "ledType": 1,
-      "button": 9,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32-C6",
-      "name": "ESP32-C6 Super Mini",
-      "sensor": 2,
-      "led": 8,
-      "ledType": 1,
-      "button": 9,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32",
-      "name": "Other ESP32 board (set the pins yourself)",
-      "sensor": 34,
-      "led": null,
-      "ledType": 0,
-      "button": null,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32-S2",
-      "name": "Other ESP32-S2 board (set the pins yourself)",
-      "sensor": 3,
-      "led": null,
-      "ledType": 0,
-      "button": null,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32-S3",
-      "name": "Other ESP32-S3 board (set the pins yourself)",
-      "sensor": 4,
-      "led": null,
-      "ledType": 0,
-      "button": null,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32-C3",
-      "name": "Other ESP32-C3 board (set the pins yourself)",
-      "sensor": 3,
-      "led": null,
-      "ledType": 0,
-      "button": null,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
-    },
-    {
-      "chip": "ESP32-C6",
-      "name": "Other ESP32-C6 board (set the pins yourself)",
-      "sensor": 2,
-      "led": null,
-      "ledType": 0,
-      "button": null,
-      "wiring": "Sensor wires: red to 5V, black to GND, white (signal) to the sensor pin."
+      }
     }
   ]
 }

@@ -9,6 +9,11 @@
  *   Tap the screen to change the view: Dial, Number, Bar, Colour block.
  *   Every view fills the whole screen. The choice is remembered.
  *
+ * Settings (WiFi and the gauge's address), two ways:
+ *   1. Web flasher: type them on the flasher page; they are written to the
+ *      display together with the firmware. Or
+ *   2. Type them below and upload from Arduino.
+ *
  * Arduino IDE:
  *   Boards Manager  -> "esp32 by Espressif Systems"
  *   Library Manager -> "M5Unified" (this also installs "M5GFX", 0.2.27 or newer)
@@ -21,8 +26,12 @@
 #include <HTTPClient.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <esp_partition.h>
+
+#define FW_VERSION "1.1"
 
 // ---------------- settings you change ----------------
+// Leave the WiFi lines as they are when you use the web flasher.
 const char* WIFI_SSID     = "YOUR_WIFI_NAME";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
@@ -55,6 +64,9 @@ float inHg = 0;
 bool haveReading = false;
 unsigned long lastOkMs = 0, lastPollMs = 0, lastLevelsMs = 0, lastDrawMs = 0;
 String lastError = "Connecting to WiFi";
+
+// Settings in use: from the lines above, or saved by the web flasher.
+String wifiSsid, wifiPass, gaugeHost, ncHost;
 const int SCREEN_COUNT = 4;
 int screenStyle = 0;               // 0 dial, 1 number, 2 bar, 3 colour block
 
@@ -107,13 +119,13 @@ bool jsonNumber(const String& json, const char* key, float& out) {
 // once and remembered, and looked up again only after several failures.
 bool resolveGauge() {
   IPAddress ip;
-  if (ip.fromString(GAUGE_HOST)) { gaugeIp = ip; gaugeIpKnown = true; return true; }
-  String name = GAUGE_HOST;
+  if (ip.fromString(gaugeHost)) { gaugeIp = ip; gaugeIpKnown = true; return true; }
+  String name = gaugeHost;
   if (name.endsWith(".local")) {
     name.remove(name.length() - 6);
     ip = MDNS.queryHost(name.c_str(), 1500);
   } else {
-    WiFi.hostByName(GAUGE_HOST, ip);
+    WiFi.hostByName(gaugeHost.c_str(), ip);
   }
   if (ip == IPAddress(0, 0, 0, 0)) { gaugeIpKnown = false; return false; }
   gaugeIp = ip;
@@ -122,8 +134,9 @@ bool resolveGauge() {
 }
 
 void pollGauge() {
+  if (wifiSsid.length() == 0) { lastError = "No WiFi set: use the web flasher"; return; }
   if (WiFi.status() != WL_CONNECTED) { lastError = "No WiFi"; return; }
-  if (!gaugeIpKnown && !resolveGauge()) { lastError = String("Cannot find ") + GAUGE_HOST; return; }
+  if (!gaugeIpKnown && !resolveGauge()) { lastError = String("Cannot find ") + gaugeHost; return; }
 
   HTTPClient http;
   http.setConnectTimeout(1200);
@@ -157,11 +170,11 @@ void pollGauge() {
 
 // Optional: use the ncSender plugin's green and red levels.
 void pollLevels() {
-  if (NCSENDER_HOST[0] == 0 || WiFi.status() != WL_CONNECTED) return;
+  if (ncHost.length() == 0 || WiFi.status() != WL_CONNECTED) return;
   HTTPClient http;
   http.setConnectTimeout(1200);
   http.setTimeout(1500);
-  String url = String("http://") + NCSENDER_HOST + ":" + NCSENDER_PORT + "/api/plugins/community.vacuum-gauge/settings";
+  String url = String("http://") + ncHost + ":" + NCSENDER_PORT + "/api/plugins/community.vacuum-gauge/settings";
   if (http.begin(url)) {
     if (http.GET() == 200) {
       String body = http.getString();
@@ -330,6 +343,64 @@ void message(const char* line1, const String& line2) {
   canvas.pushSprite(0, 0);
 }
 
+// ---------- settings written by the web flasher ----------
+//
+// The flasher page writes a small block at the start of the unused data
+// partition ("spiffs" or "ffat"):
+//   "VDCFG1\0\0"  8 bytes
+//   id             4 bytes, a random number, new for every flash
+//   4 texts        WiFi name, password, gauge address, ncSender address:
+//                  1 length byte + the text
+//   checksum       4 bytes, CRC-32 of everything before it
+// It is copied into the saved settings once per id.
+
+uint32_t vdCrc32(const uint8_t* data, size_t len) {
+  uint32_t crc = 0xFFFFFFFF;
+  for (size_t i = 0; i < len; i++) {
+    crc ^= data[i];
+    for (int b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320 & (uint32_t)(-(int32_t)(crc & 1)));
+  }
+  return ~crc;
+}
+
+// Reads the block. Returns false if there is none or it is damaged.
+bool vdParseFlashed(const uint8_t* buf, size_t size, uint32_t* id, String* texts) {
+  static const uint8_t MAGIC[8] = { 'V', 'D', 'C', 'F', 'G', '1', 0, 0 };
+  if (size < 20 || memcmp(buf, MAGIC, 8) != 0) return false;
+  size_t pos = 12;
+  const size_t maxLen[4] = { 32, 64, 63, 63 };
+  for (int f = 0; f < 4; f++) {
+    if (pos + 1 > size) return false;
+    size_t len = buf[pos++];
+    if (len > maxLen[f] || pos + len + 4 > size) return false;
+    texts[f] = "";
+    for (size_t i = 0; i < len; i++) texts[f] += (char)buf[pos + i];
+    pos += len;
+  }
+  uint32_t want = (uint32_t)buf[pos] | ((uint32_t)buf[pos + 1] << 8) | ((uint32_t)buf[pos + 2] << 16) | ((uint32_t)buf[pos + 3] << 24);
+  if (vdCrc32(buf, pos) != want) return false;
+  *id = (uint32_t)buf[8] | ((uint32_t)buf[9] << 8) | ((uint32_t)buf[10] << 16) | ((uint32_t)buf[11] << 24);
+  return texts[0].length() > 0;
+}
+
+void importFlashedSettings() {
+  const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, NULL);
+  if (!part) part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_FAT, NULL);
+  if (!part) return;
+  static uint8_t buf[256];
+  if (esp_partition_read(part, 0, buf, sizeof(buf)) != ESP_OK) return;
+  uint32_t id = 0;
+  String texts[4];
+  if (!vdParseFlashed(buf, sizeof(buf), &id, texts)) return;
+  if (prefs.getBool("cfgset", false) && prefs.getUInt("cfgid", 0) == id) return;   // already taken over
+  prefs.putString("ssid", texts[0]);
+  prefs.putString("pass", texts[1]);
+  prefs.putString("gauge", texts[2]);
+  prefs.putString("ncsender", texts[3]);
+  prefs.putUInt("cfgid", id);
+  prefs.putBool("cfgset", true);
+}
+
 // ---------- setup and loop ----------
 
 void setup() {
@@ -345,14 +416,28 @@ void setup() {
   screenStyle = prefs.getInt("style", 0);
   if (screenStyle < 0 || screenStyle >= SCREEN_COUNT) screenStyle = 0;
 
-  message("Vacuum Gauge", String("Connecting to ") + WIFI_SSID);
+  // Settings typed into this file win. Otherwise use what the web flasher saved.
+  importFlashedSettings();
+  bool typedIn = strcmp(WIFI_SSID, "YOUR_WIFI_NAME") != 0 && WIFI_SSID[0] != 0;
+  wifiSsid  = typedIn ? String(WIFI_SSID) : prefs.getString("ssid", "");
+  wifiPass  = typedIn ? String(WIFI_PASSWORD) : prefs.getString("pass", "");
+  gaugeHost = typedIn ? String(GAUGE_HOST) : prefs.getString("gauge", "");
+  if (gaugeHost.length() == 0) gaugeHost = GAUGE_HOST;
+  ncHost    = NCSENDER_HOST[0] ? String(NCSENDER_HOST) : prefs.getString("ncsender", "");
+
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("vac-display");
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) delay(200);
+  if (wifiSsid.length() == 0) {
+    message("No WiFi set", "Set it with the web flasher");
+    delay(4000);
+  } else {
+    message("Vacuum Gauge", String("Connecting to ") + wifiSsid);
+    WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
+    unsigned long start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) delay(200);
+  }
   MDNS.begin("vac-display");
   if (WiFi.status() == WL_CONNECTED) lastError = "Looking for the gauge";
 }

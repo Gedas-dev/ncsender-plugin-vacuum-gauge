@@ -19,6 +19,7 @@ Pin it and it stays on the main screen of every device, also after a restart and
 ## New
 
 - **Web flasher:** program the gauge from your browser with a USB cable. Type your WiFi on the page; no Arduino needed.
+- **Shop display too:** the flasher also programs the CoreS3 Lite shop display.
 - **More boards:** besides the ATOM Lite, the flasher works with ESP32, ESP32-S2, ESP32-S3, ESP32-C3 and ESP32-C6 boards. It identifies the chip and you choose the pins.
 - **WiFi setup from a phone:** a gauge without WiFi starts its own network `VacGauge-Setup` with a setup page.
 - **Pin = check on, unpin = off:** the vacuum check only runs while the mini gauge is pinned, so you can run jobs with other clamping.
@@ -37,20 +38,19 @@ Pin it and it stays on the main screen of every device, also after a restart and
 2. **Plugin:** download the plugin zip from the [latest release](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest). In ncSender open **Plugins -> Install from a ZIP file**. Do not unzip it.
 3. **Set up:** open **Tools -> Vacuum Gauge**. With the pump off, click **Zero sensor**. Set your green and red levels and click **Save**.
 
-### Flash the gauge from your browser (no Arduino)
+### Flash from your browser (no Arduino)
 
 **[Open the Vacuum Gauge Flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)** in Chrome or Edge on a computer.
 
-1. Connect the board with a USB data cable and click **Connect**. The page identifies the chip (ESP32, S2, S3, C3 or C6).
-2. Choose your board. For an ATOM Lite nothing else is needed; for other boards check the sensor, light and button pins.
-3. Type your WiFi name and password. A fixed address is optional.
-4. Click **Flash firmware**. It takes about two minutes, then the gauge joins your WiFi.
+1. Choose the firmware: **Vacuum Gauge** (the ATOM Lite) or **Shop Display** (the CoreS3 Lite).
+2. Type your WiFi name and password. A fixed address for the gauge is optional.
+3. Connect the board with a USB data cable, click **Connect**, then **Flash firmware**. It takes about two minutes.
 
 The settings are written to the board with the firmware. They stay in your browser and are not sent anywhere else.
 
-On a board other than the ATOM Lite, wire the sensor by hand: red to 5V, black to GND, white (signal) to the sensor pin. The project is built and tested on the ATOM Lite; other boards are supported by the flasher but less tested.
+No WiFi typed for the gauge, or it was wrong? The gauge starts its own network `VacGauge-Setup`. Join it with a phone and set the WiFi on the page that opens (or open `http://192.168.4.1`). To erase the saved WiFi, hold the board's button for 5 seconds.
 
-No WiFi typed, or it was wrong? The gauge starts its own network `VacGauge-Setup`. Join it with a phone and set the WiFi on the page that opens (or open `http://192.168.4.1`). To erase the saved WiFi, hold the board's button for 5 seconds.
+The gauge firmware also runs on other ESP32, ESP32-S2, ESP32-S3, ESP32-C3 and ESP32-C6 boards: after **Connect**, open **Board and pins** and choose your board. Wire the sensor by hand (red to 5V, black to GND, white to the sensor pin). The project is built and tested on the ATOM Lite.
 
 Prefer Arduino? Open [`firmware/VacGauge/VacGauge.ino`](firmware/VacGauge/VacGauge.ino), select your board (**M5Atom** for the ATOM Lite), type the WiFi name and password at the top, and upload.
 
@@ -66,7 +66,7 @@ Full steps with pictures: [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.
 
 An M5Stack CoreS3 Lite can show the vacuum on its own screen, anywhere in the shop. It reads the gauge over WiFi and does not need ncSender running. Tap the screen to switch between four full-screen views: Dial, Number, Bar and Colour block.
 
-Open [`firmware/VacDisplay/VacDisplay.ino`](firmware/VacDisplay/VacDisplay.ino) in Arduino IDE, install the **M5Unified** library, type your WiFi details and the gauge's IP address at the top, select board **M5CoreS3**, and upload.
+Put the firmware on it with the [web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/): choose **Shop Display**, type your WiFi and the gauge's address, and flash. With Arduino instead: open [`firmware/VacDisplay/VacDisplay.ino`](firmware/VacDisplay/VacDisplay.ino), install the **M5Unified** library, type your WiFi details and the gauge's IP address at the top, select board **M5CoreS3**, and upload.
 
 ![Preview drawing of the four display views](docs/shop-display-preview.png)
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vacuum Gauge Flasher</title>
-<meta name="description" content="Flash the Vacuum Gauge firmware to an M5Stack ATOM Lite or another ESP32 board from your browser. No Arduino needed.">
+<meta name="description" content="Flash the Vacuum Gauge and Shop Display firmware from your browser. No Arduino needed.">
 <style>
   :root {
     --bg: #f5f6f8; --card: #ffffff; --text: #17202a; --muted: #5d6b78; --line: #d9dee4;
@@ -62,6 +62,18 @@
   table { border-collapse: collapse; width: 100%; font-size: 15px; margin: 8px 0 12px; }
   th, td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
   .waiting { color: var(--muted); }
+  .choices { display: grid; gap: 12px; margin: 14px 0; }
+  .choice { display: block; background: var(--card); border: 2px solid var(--line); border-radius: 12px; padding: 14px 16px; cursor: pointer; }
+  .choice:has(input:checked) { border-color: var(--accent); }
+  .choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .choice input { position: absolute; opacity: 0; }
+  .choice .top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .choice .name { font-weight: 700; font-size: 18px; }
+  .choice .ver { font-weight: 700; color: var(--muted); }
+  .choice small { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
+  details { margin: 16px 0 0; }
+  details summary { cursor: pointer; font-weight: 700; }
+  details .inner { margin-top: 12px; }
   .field input { width: 100%; font: inherit; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .field .row { display: flex; gap: 8px; }
   .field .row input { flex: 1; min-width: 0; }
@@ -73,83 +85,18 @@
 <body>
 <main>
   <h1>Vacuum Gauge Flasher</h1>
-  <p class="lead">Put the Vacuum Gauge firmware on an M5Stack ATOM Lite or another ESP32 board straight from this page, with a USB cable. You do not need Arduino.</p>
+  <p class="lead">Put the firmware on your board from this page, with a USB cable. You do not need Arduino.</p>
 
   <div class="note warn" id="no-serial" hidden>
     <b>This browser cannot flash</b>
     Open this page in <a href="https://www.google.com/chrome/">Chrome</a> or <a href="https://www.microsoft.com/edge">Edge</a> on a computer (Windows, Mac or Linux). Phones, tablets, Safari and Firefox do not work.
   </div>
 
-  <div class="note">
-    <b>Boards that work</b>
-    ESP32, ESP32-S2, ESP32-S3, ESP32-C3 and ESP32-C6. The page reads the chip from the board and picks the right firmware. The M5Stack ATOM Lite is the board the project is built and tested on.
-  </div>
+  <h2>1. Choose the firmware</h2>
+  <div class="choices" id="choices" role="radiogroup" aria-label="Firmware"></div>
 
-  <div class="note">
-    <b>Updating keeps your settings</b>
-    Flashing again keeps the sensor zero. It also keeps the saved WiFi, unless you type new WiFi settings below.
-  </div>
-
-  <h2>1. Plug in and identify the board</h2>
-  <ol>
-    <li>Connect the board to this computer with a USB <b>data</b> cable. Some cables only charge and will not work.</li>
-    <li>Close any program that uses the board's port, such as the Arduino IDE serial monitor.</li>
-    <li>Click <b>Connect</b> and pick the board's port in the list. It is usually named <i>USB Serial</i>, <i>USB JTAG/serial</i>, <i>CH9102</i>, <i>CH340</i> or <i>CP210x</i>.</li>
-  </ol>
+  <h2>2. WiFi settings</h2>
   <div class="card">
-    <div class="buttons">
-      <button id="connect" type="button" class="primary">Connect</button>
-    </div>
-    <dl class="facts">
-      <dt>Status</dt><dd id="status">Disconnected</dd>
-      <dt>Chip</dt><dd id="chip">&mdash;</dd>
-      <dt>MAC</dt><dd id="mac">&mdash;</dd>
-      <dt>Firmware</dt><dd id="fw-version">&mdash;</dd>
-    </dl>
-  </div>
-  <p>Does it not connect? Unplug the board, hold its <b>BOOT</b> button, plug it in while holding, then click Connect again. If no port shows up, try another cable. On Windows an M5Stack board may need the <a href="https://docs.m5stack.com/en/download">M5Stack USB driver</a>.</p>
-
-  <h2>2. Settings</h2>
-  <div class="card">
-    <h3>Board</h3>
-    <p class="waiting" id="board-waiting">Connect the board first. The page then shows the boards that match its chip.</p>
-    <div id="board-fields" hidden>
-      <div class="field">
-        <label for="board">Your board</label>
-        <select id="board"></select>
-        <small>Choosing a board fills in the pins below. Change them if your board or wiring is different.</small>
-      </div>
-      <div class="pins">
-        <div class="field">
-          <label for="pin-sensor">Sensor pin</label>
-          <input id="pin-sensor" type="text" inputmode="numeric" maxlength="2" autocomplete="off">
-          <small id="pin-sensor-help"></small>
-        </div>
-        <div class="field">
-          <label for="led-type">Light</label>
-          <select id="led-type">
-            <option value="1">Colour (RGB) light</option>
-            <option value="2">One colour, on when HIGH</option>
-            <option value="3">One colour, on when LOW</option>
-            <option value="0">None</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="pin-led">Light pin</label>
-          <input id="pin-led" type="text" inputmode="numeric" maxlength="2" autocomplete="off">
-        </div>
-        <div class="field">
-          <label for="pin-button">Button pin <span class="opt">(optional)</span></label>
-          <input id="pin-button" type="text" inputmode="numeric" maxlength="2" autocomplete="off">
-          <small>Hold it 5 seconds to erase the WiFi.</small>
-        </div>
-      </div>
-      <div id="pins-problem" class="problem" role="alert" hidden></div>
-      <p id="wiring" class="hint"></p>
-    </div>
-    <hr>
-    <h3>WiFi</h3>
-    <p>The settings are written to the board together with the firmware. They stay in this browser and are not sent anywhere else.</p>
     <div class="field">
       <label for="ssid">WiFi name</label>
       <input id="ssid" type="text" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
@@ -162,54 +109,123 @@
         <button id="show-pass" type="button" aria-pressed="false">Show</button>
       </div>
     </div>
-    <div class="field">
+    <div class="field" data-for="gauge">
       <label for="ip">Fixed address <span class="opt">(optional)</span></label>
       <input id="ip" type="text" inputmode="decimal" maxlength="15" placeholder="192.168.1.50" autocomplete="off" spellcheck="false">
       <small>The gauge always uses this address. Pick one that no other device uses. Leave empty and the router chooses.</small>
     </div>
+    <div class="field" data-for="display">
+      <label for="gauge-host">Gauge address</label>
+      <input id="gauge-host" type="text" maxlength="63" value="vac-gauge.local" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <small>The gauge's fixed address, for example 192.168.1.50. The name vac-gauge.local also works.</small>
+    </div>
+    <div class="field" data-for="display">
+      <label for="nc-host">ncSender computer address <span class="opt">(optional)</span></label>
+      <input id="nc-host" type="text" maxlength="63" placeholder="192.168.1.20" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <small>With this, the display uses the same green and red levels as the ncSender plugin.</small>
+    </div>
     <div id="settings-problem" class="problem" role="alert" hidden></div>
-    <small class="hint">No WiFi typed here? Leave all three empty. After flashing you set the WiFi from a phone instead (see step 4).</small>
+    <small class="hint" id="wifi-hint"></small>
   </div>
 
   <h2>3. Flash</h2>
   <div class="card">
     <div class="buttons">
+      <button id="connect" type="button" class="primary">Connect</button>
       <button id="flash" type="button" disabled>Flash firmware</button>
     </div>
+    <dl class="facts">
+      <dt>Status</dt><dd id="status">Disconnected</dd>
+      <dt>Chip</dt><dd id="chip">&mdash;</dd>
+      <dt>MAC</dt><dd id="mac">&mdash;</dd>
+    </dl>
+    <details id="board-box" hidden>
+      <summary>Board and pins</summary>
+      <div class="inner">
+        <div class="field">
+          <label for="board">Your board</label>
+          <select id="board"></select>
+          <small>Choosing a board fills in the pins. Change them if your board or wiring is different.</small>
+        </div>
+        <div class="pins">
+          <div class="field">
+            <label for="pin-sensor">Sensor pin</label>
+            <input id="pin-sensor" type="text" inputmode="numeric" maxlength="2" autocomplete="off">
+            <small id="pin-sensor-help"></small>
+          </div>
+          <div class="field">
+            <label for="led-type">Light</label>
+            <select id="led-type">
+              <option value="1">Colour (RGB)</option>
+              <option value="2">Plain, on HIGH</option>
+              <option value="3">Plain, on LOW</option>
+              <option value="0">None</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="pin-led">Light pin</label>
+            <input id="pin-led" type="text" inputmode="numeric" maxlength="2" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="pin-button">Button pin</label>
+            <input id="pin-button" type="text" inputmode="numeric" maxlength="2" autocomplete="off">
+            <small>Optional</small>
+          </div>
+        </div>
+        <div id="pins-problem" class="problem" role="alert" hidden></div>
+        <small class="hint" id="wiring"></small>
+      </div>
+    </details>
     <div class="bar" aria-hidden="true"><span id="bar"></span></div>
     <div id="progress-text" role="status" aria-live="polite">Not started</div>
     <pre id="log" aria-label="Flasher log"></pre>
   </div>
-  <p>Click <b>Flash firmware</b> and wait about two minutes. Do not unplug the board while it runs. The button stays grey until the board is connected and the settings in step 2 are valid.</p>
+  <ol>
+    <li>Connect the board to this computer with a USB <b>data</b> cable.</li>
+    <li>Click <b>Connect</b> and pick the board's port in the list. The page shows which chip it found.</li>
+    <li>Click <b>Flash firmware</b> and wait about two minutes. Do not unplug the board while it runs.</li>
+  </ol>
+  <p>Does it not connect? Try another cable, many only charge. Or unplug the board, hold its <b>BOOT</b> button, plug it in while holding, and click Connect again.</p>
 
   <div id="done" class="note">
     <b>Flashing finished</b>
-    The board has restarted. If its light does nothing after a few seconds, press its RESET button or unplug it and plug it in again. Continue with step 4.
+    The board has restarted and connects to your WiFi. If nothing happens after a few seconds, press its RESET button or unplug it and plug it in again.
   </div>
 
-  <h2>4. After flashing</h2>
-  <p><b>If you typed the WiFi in step 2:</b> the board connects by itself. That is all.</p>
-  <p><b>If you left it empty, or the WiFi was wrong:</b> set the WiFi from a phone.</p>
-  <ol>
-    <li>The board has started its own WiFi network named <code>VacGauge-Setup</code>. Join it with a phone.</li>
-    <li>A setup page opens. If it does not, open <code>http://192.168.4.1</code> in the phone's browser.</li>
-    <li>Choose your WiFi, type its password, and tap <b>Save and connect</b>.</li>
-  </ol>
-  <p>The setup network also appears about a minute after power-on when the saved WiFi does not connect. To erase the saved WiFi, hold the board's button for 5 seconds.</p>
-
-  <h3>What the light means</h3>
-  <table>
-    <tr><th></th><th>Colour light</th><th>One-colour light</th></tr>
-    <tr><td>Vacuum is good</td><td>Green</td><td>On</td></tr>
-    <tr><td>Marginal</td><td>Yellow</td><td>Slow blink</td></tr>
-    <tr><td>Too weak, or pump off</td><td>Red</td><td>Short flash every 2 seconds</td></tr>
-    <tr><td>No WiFi</td><td>Blinking blue</td><td rowspan="3">Fast blink</td></tr>
-    <tr><td>Setup mode</td><td>Blinking white</td></tr>
-    <tr><td>Sensor not plugged in</td><td>Blinking purple</td></tr>
-  </table>
-
-  <h2>5. Use it in ncSender</h2>
-  <p>Install the Vacuum Gauge plugin and open <b>Tools &rarr; Vacuum Gauge</b>. Type the gauge's address into <b>Gauge address</b>: the fixed address from step 2, or <code>vac-gauge.local</code>. A fixed address gives the most reliable connection. Full steps are in the <a href="https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge#readme">README</a>.</p>
+  <h2>Good to know</h2>
+  <details>
+    <summary>I left the WiFi empty, or it was wrong</summary>
+    <div class="inner">
+      <p>The <b>gauge</b> starts its own WiFi network named <code>VacGauge-Setup</code>. Join it with a phone and a setup page opens (or open <code>http://192.168.4.1</code>). Choose your WiFi, type the password, and tap <b>Save and connect</b>. To erase the saved WiFi, hold the board's button for 5 seconds.</p>
+      <p>The <b>display</b> has no phone setup. Flash it again with the right WiFi.</p>
+    </div>
+  </details>
+  <details>
+    <summary>What the gauge's light means</summary>
+    <div class="inner">
+      <table>
+        <tr><th></th><th>Colour light</th><th>One-colour light</th></tr>
+        <tr><td>Vacuum is good</td><td>Green</td><td>On</td></tr>
+        <tr><td>Marginal</td><td>Yellow</td><td>Slow blink</td></tr>
+        <tr><td>Too weak, or pump off</td><td>Red</td><td>Short flash every 2 seconds</td></tr>
+        <tr><td>No WiFi</td><td>Blinking blue</td><td rowspan="3">Fast blink</td></tr>
+        <tr><td>Setup mode</td><td>Blinking white</td></tr>
+        <tr><td>Sensor not plugged in</td><td>Blinking purple</td></tr>
+      </table>
+    </div>
+  </details>
+  <details>
+    <summary>Boards other than the ATOM Lite</summary>
+    <div class="inner">
+      <p>The gauge firmware also runs on ESP32, ESP32-S2, ESP32-S3, ESP32-C3 and ESP32-C6 boards. After <b>Connect</b>, open <b>Board and pins</b>, choose your board and check the pins. Wire the sensor by hand: red to 5V, black to GND, white (signal) to the sensor pin. The project is built and tested on the ATOM Lite.</p>
+    </div>
+  </details>
+  <details>
+    <summary>Updating a board that already works</summary>
+    <div class="inner">
+      <p>Flashing again keeps the sensor zero. Type the WiFi again, or for the gauge leave it empty to keep the WiFi it has saved.</p>
+    </div>
+  </details>
 
   <footer>
     Part of <a href="https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge">ncsender-plugin-vacuum-gauge</a>. Flashing uses <a href="https://github.com/espressif/esptool-js">esptool-js</a> by Espressif (Apache-2.0).
@@ -218,12 +234,13 @@
 
 <script type="module">
 import { ESPLoader, Transport } from './esptool-js-0.7.1.js';
-import { checkSettings, checkPins, buildSettingsBlock, SENSOR_PINS } from './settings-block.js';
+import { checkSettings, checkPins, buildSettingsBlock, checkDisplaySettings, buildDisplayBlock, SENSOR_PINS } from './settings-block.js';
 
 const $ = (id) => document.getElementById(id);
 const BAUD = 115200;          // works on every USB chip
 let transport = null, loader = null, manifest = null, busy = false;
 let chip = null;              // chip family of the connected board, e.g. "ESP32-C3"
+let firmware = null;          // the firmware chosen in step 1
 
 function log(line) {
   const el = $('log');
@@ -244,7 +261,35 @@ function progress(pct, text) {
   $('progress-text').textContent = text;
 }
 
-// ----- settings -----
+// ----- step 1: firmware -----
+function fillChoices() {
+  manifest.firmwares.forEach((f, i) => {
+    const label = document.createElement('label');
+    label.className = 'choice';
+    label.innerHTML = '<input type="radio" name="fw"><span class="top"><span class="name"></span><span class="ver"></span><span class="tag">Latest</span></span><small></small>';
+    label.querySelector('input').value = f.id;
+    label.querySelector('input').checked = i === 0;
+    label.querySelector('.name').textContent = f.name;
+    label.querySelector('.ver').textContent = 'v' + f.version;
+    label.querySelector('small').textContent = f.description;
+    label.querySelector('input').addEventListener('change', chooseFirmware);
+    $('choices').appendChild(label);
+  });
+  chooseFirmware();
+}
+function chooseFirmware() {
+  const id = document.querySelector('input[name="fw"]:checked').value;
+  firmware = manifest.firmwares.find((f) => f.id === id);
+  for (const el of document.querySelectorAll('[data-for]')) el.hidden = el.dataset.for !== id;
+  $('wifi-hint').textContent = id === 'gauge'
+    ? 'No WiFi typed? Leave all three empty and set the WiFi from a phone after flashing.'
+    : 'The display reads the gauge over WiFi, so it needs the same network as the gauge.';
+  boardBox();
+  checkChip();
+  setButtons();
+}
+
+// ----- step 2: settings -----
 function num(id) {
   const t = $(id).value.trim();
   if (t === '') return null;
@@ -254,35 +299,45 @@ function pins() {
   const ledType = parseInt($('led-type').value, 10);
   return { sensor: num('pin-sensor'), led: ledType === 0 ? null : num('pin-led'), ledType, button: num('pin-button') };
 }
-function wifi() {
-  return { ssid: $('ssid').value, pass: $('pass').value, ip: $('ip').value.trim() };
-}
 function show(id, problem) {
   $(id).textContent = problem;
   $(id).hidden = !problem;
   return problem;
 }
 function problems() {
-  const w = wifi();
-  const a = show('settings-problem', checkSettings(w.ssid, w.pass, w.ip));
-  const b = chip ? show('pins-problem', checkPins(chip, pins())) : show('pins-problem', '');
+  if (!firmware) return 'loading';
+  const ssid = $('ssid').value, pass = $('pass').value;
+  if (firmware.id === 'display') {
+    show('pins-problem', '');
+    return show('settings-problem', checkDisplaySettings(ssid, pass, $('gauge-host').value.trim(), $('nc-host').value.trim()));
+  }
+  const a = show('settings-problem', checkSettings(ssid, pass, $('ip').value.trim()));
+  const b = show('pins-problem', chip && firmware.builds[chip] ? checkPins(chip, pins()) : '');
+  if (b) $('board-box').open = true;
   return a || b;
 }
 
-// The boards offered for the connected chip.
-function fillBoards() {
-  const list = (manifest.boards || []).filter((b) => b.chip === chip);
-  $('board').innerHTML = '';
-  list.forEach((b, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = b.name; $('board').appendChild(o); });
-  $('board').dataset.count = String(list.length);
-  $('board-waiting').hidden = true;
-  $('board-fields').hidden = false;
-  $('pin-sensor-help').textContent = 'One of: ' + SENSOR_PINS[chip].join(', ');
-  applyBoard();
+// The board list and pins: gauge firmware only, once the chip is known.
+function boardsForChip() {
+  return (firmware && firmware.boards || []).filter((b) => b.chip === chip);
+}
+function boardBox() {
+  const list = boardsForChip();
+  const wanted = !!(firmware && firmware.id === 'gauge' && chip && list.length);
+  $('board-box').hidden = !wanted;
+  if (!wanted) return;
+  if ($('board').dataset.chip !== chip) {
+    $('board').dataset.chip = chip;
+    $('board').innerHTML = '';
+    list.forEach((b, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = b.name; $('board').appendChild(o); });
+    $('pin-sensor-help').textContent = 'One of: ' + SENSOR_PINS[chip].join(', ');
+    applyBoard();
+    // The ATOM Lite needs no choices; other chips do, so show them.
+    $('board-box').open = chip !== 'ESP32';
+  }
 }
 function applyBoard() {
-  const list = (manifest.boards || []).filter((b) => b.chip === chip);
-  const b = list[parseInt($('board').value, 10) || 0];
+  const b = boardsForChip()[parseInt($('board').value, 10) || 0];
   if (!b) return;
   $('pin-sensor').value = b.sensor;
   $('led-type').value = String(b.ledType);
@@ -292,14 +347,28 @@ function applyBoard() {
   setButtons();
 }
 
+// Does the connected chip fit the chosen firmware?
+function checkChip() {
+  if (!loader || !chip || !firmware) return true;
+  if (firmware.builds[chip]) {
+    status('Connected: ' + chip + ' board found', 'good');
+    return true;
+  }
+  status('This board (' + chip + ') does not fit the ' + firmware.name + ' firmware' + (firmware.device ? ', which is for the ' + firmware.device : '') + '.', 'bad');
+  return false;
+}
+
 function setButtons() {
   $('connect').disabled = busy || !('serial' in navigator);
   $('connect').textContent = loader ? 'Disconnect' : 'Connect';
   $('connect').className = loader ? '' : 'primary';
   $('pin-led').disabled = busy || $('led-type').value === '0';
-  $('flash').disabled = busy || !loader || !manifest || !chip || !!problems();
-  $('flash').className = loader ? 'primary' : '';
-  for (const id of ['ssid', 'pass', 'ip', 'board', 'pin-sensor', 'led-type', 'pin-button']) $(id).disabled = busy;
+  const fits = !!(firmware && chip && firmware.builds[chip]);
+  const problem = problems();
+  $('flash').disabled = busy || !loader || !fits || !!problem;
+  $('flash').className = loader && fits ? 'primary' : '';
+  for (const id of ['ssid', 'pass', 'ip', 'gauge-host', 'nc-host', 'board', 'pin-sensor', 'led-type', 'pin-button']) $(id).disabled = busy;
+  for (const el of document.querySelectorAll('input[name="fw"]')) el.disabled = busy;
 }
 
 async function disconnect() {
@@ -316,19 +385,17 @@ async function connect() {
     transport = new Transport(port, false);
     loader = new ESPLoader({ transport, baudrate: BAUD, terminal });
     const description = await loader.main();
-    const family = loader.chip && loader.chip.CHIP_NAME;
+    chip = loader.chip && loader.chip.CHIP_NAME;
     $('chip').textContent = description;
     try { $('mac').textContent = await loader.chip.readMac(loader); } catch (e) { $('mac').textContent = 'unknown'; }
-    if (!manifest.builds[family]) {
+    const known = manifest.firmwares.some((f) => f.builds[chip]);
+    if (!known) {
+      status('This board is not supported: ' + chip + '.', 'bad');
       chip = null;
-      $('fw-version').textContent = '\u2014';
-      status('This board is not supported: ' + family + '. Supported: ' + Object.keys(manifest.builds).join(', '), 'bad');
       await disconnect();
     } else {
-      if (family !== chip) { chip = family; fillBoards(); }
-      $('fw-version').textContent = 'v' + manifest.version + ' for ' + family;
-      status('Connected: ' + family + ' board found', 'good');
-      progress(0, 'Ready to flash');
+      boardBox();
+      if (checkChip()) progress(0, 'Ready to flash');
     }
   } catch (e) {
     await disconnect();
@@ -342,7 +409,7 @@ async function flash() {
   busy = true; setButtons();
   $('done').style.display = 'none';
   try {
-    const build = manifest.builds[chip];
+    const build = firmware.builds[chip];
     status('Downloading firmware\u2026');
     progress(0, 'Preparing\u2026 0%');
     const files = [];
@@ -351,11 +418,18 @@ async function flash() {
       if (!res.ok) throw new Error('Could not download ' + part.path + ' (HTTP ' + res.status + ')');
       files.push({ data: new Uint8Array(await res.arrayBuffer()), address: part.address });
     }
-    // The pins and WiFi from step 2 go into their own small block after the firmware.
-    const w = wifi(), p = pins();
-    files.push({ data: buildSettingsBlock(w.ssid, w.pass, w.ip, p), address: build.settingsAddress });
-    log('Pins: sensor ' + p.sensor + ', light ' + (p.ledType === 0 ? 'none' : p.led) + ', button ' + (p.button === null ? 'none' : p.button) + '.');
-    log(w.ssid ? 'WiFi settings for "' + w.ssid + '" will be written with the firmware.' : 'No WiFi typed: set it from a phone after flashing (step 4).');
+    // The settings from step 2 go into their own small block after the firmware.
+    const ssid = $('ssid').value, pass = $('pass').value;
+    log(firmware.name + ' v' + firmware.version + ' for ' + chip + '.');
+    if (firmware.id === 'display') {
+      files.push({ data: buildDisplayBlock(ssid, pass, $('gauge-host').value.trim(), $('nc-host').value.trim()), address: build.settingsAddress });
+      log('WiFi "' + ssid + '", gauge at ' + $('gauge-host').value.trim() + '.');
+    } else {
+      const p = pins();
+      files.push({ data: buildSettingsBlock(ssid, pass, $('ip').value.trim(), p), address: build.settingsAddress });
+      log('Pins: sensor ' + p.sensor + ', light ' + (p.ledType === 0 ? 'none' : p.led) + ', button ' + (p.button === null ? 'none' : p.button) + '.');
+      log(ssid ? 'WiFi settings for "' + ssid + '" will be written with the firmware.' : 'No WiFi typed: set it from a phone after flashing.');
+    }
     const sizes = files.map((f) => f.data.length);
     const total = sizes.reduce((a, b) => a + b, 0);
     status('Flashing\u2026 do not unplug');
@@ -371,13 +445,13 @@ async function flash() {
     });
     progress(100, 'Done. 100%');
     await loader.after('hard_reset');
+    await disconnect();
     status('Finished. The board has restarted', 'good');
     $('done').style.display = 'block';
-    await disconnect();
   } catch (e) {
+    await disconnect();
     status('Flashing failed: ' + (e && e.message ? e.message : e), 'bad');
     log('The board is not damaged. Unplug it, plug it in again, click Connect and try again.');
-    await disconnect();
   }
   busy = false; setButtons();
 }
@@ -385,7 +459,7 @@ async function flash() {
 $('connect').addEventListener('click', () => { if (loader) { busy = true; disconnect().then(() => { busy = false; status('Disconnected'); setButtons(); }); } else connect(); });
 $('flash').addEventListener('click', flash);
 $('board').addEventListener('change', applyBoard);
-for (const id of ['ssid', 'pass', 'ip', 'pin-sensor', 'pin-led', 'pin-button']) $(id).addEventListener('input', setButtons);
+for (const id of ['ssid', 'pass', 'ip', 'gauge-host', 'nc-host', 'pin-sensor', 'pin-led', 'pin-button']) $(id).addEventListener('input', setButtons);
 $('led-type').addEventListener('change', setButtons);
 $('show-pass').addEventListener('click', () => {
   const on = $('pass').type === 'password';
@@ -399,7 +473,7 @@ else navigator.serial.addEventListener('disconnect', () => { if (!busy && loader
 
 fetch('manifest.json', { cache: 'no-cache' })
   .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-  .then((m) => { manifest = m; setButtons(); })
+  .then((m) => { manifest = m; fillChoices(); })
   .catch((e) => { status('Could not load the firmware list: ' + e.message, 'bad'); });
 setButtons();
 </script>

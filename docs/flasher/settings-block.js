@@ -68,3 +68,36 @@ export function buildSettingsBlock(ssid, pass, ip, pins, id) {
   new DataView(out.buffer).setUint32(pos, crc32(out.subarray(0, pos)), true);
   return out;
 }
+
+// ----- Shop Display -----
+
+// A host name or IP address, or '' when it is not one.
+function hostProblem(host, what) {
+  if (new TextEncoder().encode(host).length > 63) return what + ' is too long.';
+  if (!/^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(host)) return what + ' is not valid. Use an address like 192.168.1.50 or a name like vac-gauge.local.';
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
+  if (m && m.slice(1).some((n) => Number(n) > 255)) return what + ' is not valid. Each number is 255 at most.';
+  return '';
+}
+
+// The display has no phone setup, so the WiFi and the gauge address are needed.
+export function checkDisplaySettings(ssid, pass, gauge, ncsender) {
+  if (!ssid) return 'Type the WiFi name. The display gets its WiFi only from this page.';
+  const wifi = checkSettings(ssid, pass, '');
+  if (wifi) return wifi;
+  if (!gauge) return 'Type the gauge address, for example 192.168.1.50 or vac-gauge.local.';
+  return hostProblem(gauge, 'The gauge address') || (ncsender ? hostProblem(ncsender, 'The ncSender address') : '');
+}
+
+// One flash sector (4096 bytes): "VDCFG1", id, four texts, checksum.
+export function buildDisplayBlock(ssid, pass, gauge, ncsender, id) {
+  const enc = new TextEncoder();
+  const out = new Uint8Array(4096).fill(0xFF);
+  out.set([0x56, 0x44, 0x43, 0x46, 0x47, 0x31, 0, 0], 0);            // "VDCFG1\0\0"
+  if (id === undefined) id = crypto.getRandomValues(new Uint32Array(1))[0];
+  new DataView(out.buffer).setUint32(8, id >>> 0, true);
+  let pos = 12;
+  for (const text of [ssid, pass, gauge, ncsender]) { const t = enc.encode(text); out[pos++] = t.length; out.set(t, pos); pos += t.length; }
+  new DataView(out.buffer).setUint32(pos, crc32(out.subarray(0, pos)), true);
+  return out;
+}
