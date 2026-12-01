@@ -42,7 +42,7 @@
 #include <esp_partition.h>
 #include <time.h>
 
-#define FW_VERSION "1.5"
+#define FW_VERSION "1.6"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
@@ -546,18 +546,25 @@ void drawClock(Zone z) {
   bool up = portrait();
   canvas.fillScreen(bg);
 
+  // Temperature and humidity go above the time. Without a sensor the time
+  // and date move up a little to sit in the middle.
+  float ct, ch;
+  bool climate = climateNow(ct, ch);
+  int yClimate = up ? 62 : 30;
+  int yTime    = up ? (climate ? 150 : 110) : (climate ? 104 : 76);
+  int yDate    = up ? (climate ? 214 : 176) : (climate ? 166 : 140);
+  drawClimateAt(W / 2, yClimate, fg, &fonts::FreeSansBold18pt7b, true);
+
   String t = clockText();
   canvas.setTextDatum(middle_center);
   canvas.setTextColor(fg);
   canvas.setFont(&fonts::Font8);
   if (canvas.textWidth(t) > W - 12) canvas.setFont(&fonts::Font7);
-  canvas.drawString(t, W / 2, up ? 96 : 66);
+  canvas.drawString(t, W / 2, yTime);
 
   canvas.setFont(up ? &fonts::FreeSansBold9pt7b : &fonts::FreeSansBold12pt7b);
   canvas.setTextColor(muted);
-  canvas.drawString(dateText(), W / 2, up ? 160 : 128);
-
-  drawClimateAt(W / 2, up ? 222 : 172, fg, &fonts::FreeSansBold18pt7b, true);
+  canvas.drawString(dateText(), W / 2, yDate);
 
   // Small vacuum line at the bottom
   canvas.fillCircle(14, H - 16, 6, zoneColor(z));

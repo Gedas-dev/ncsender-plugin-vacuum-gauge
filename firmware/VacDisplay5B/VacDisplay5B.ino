@@ -41,7 +41,7 @@
 #include <esp_partition.h>
 #include "VacFont.h"   // smooth large text - keep this file in the same folder
 
-#define FW_VERSION "1.3"
+#define FW_VERSION "1.4"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
@@ -619,15 +619,18 @@ void drawClock(Zone z) {
   canvas.fillSprite(C_BG);
   bool known;
   String t = clockText(known);
-  bigText(t, W / 2, 250, 4.0, fg, C_BG);
-  midText(dateText(), W / 2, 448, 56, muted, C_BG);
+  // Temperature and humidity go above the time. Without a sensor the time
+  // and date sit a little higher, in the middle.
+  bool climate = climateText().length() > 0;
+  if (climate) midText(climateText(), W / 2, 62, 60, fg, C_BG);
+  bigText(t, W / 2, climate ? 270 : 250, 3.8, fg, C_BG);
+  midText(dateText(), W / 2, climate ? 462 : 448, 56, muted, C_BG);
 
   // Small vacuum line at the bottom
   canvas.fillCircle(46, 548, 12, zoneColor(z));
   String line = z == Z_OFF ? String("Gauge: ") + (lastError.length() ? lastError : String("no signal"))
                            : String("Vacuum off   ") + numberText(z) + " inHg";
   label(line, 72, 550, &fonts::DejaVu24, muted, middle_left);
-  drawClimate(W - 48, 546, 48, fg, C_BG);
 }
 
 // Redraw only when something on the screen has changed.
@@ -718,9 +721,10 @@ void drawClockUpright(Zone z) {
   canvas.fillSprite(C_BG);
   bool known;
   String t = clockText(known);
-  bigText(t, W / 2, 330, 2.5, fg, C_BG);
-  fitText(dateText(), W / 2, 500, 48, muted, C_BG);
-  climateCentered(690, 64, fg, C_BG);
+  bool climate = climateText().length() > 0;
+  climateCentered(200, 72, fg, C_BG);
+  bigText(t, W / 2, climate ? 430 : 380, 2.5, fg, C_BG);
+  fitText(dateText(), W / 2, climate ? 600 : 550, 48, muted, C_BG);
 
   canvas.fillCircle(46, 958, 12, zoneColor(z));
   String line = z == Z_OFF ? String("Gauge: ") + (lastError.length() ? lastError : String("no signal"))
