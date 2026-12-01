@@ -1,6 +1,6 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.6.0** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)
+**Version 1.6.1** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)
 
 A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressure sensor on the vacuum line, and a plugin shows the reading inside [ncSender](https://github.com/siganberg/ncSender). If the vacuum drops during a job it can warn you, feed-hold, pause and park Z with the spindle stopped, or stop the job and raise Z to your Safe Z height.
 
@@ -14,7 +14,7 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 
 **Pin = vacuum check on. Unpin = off.** The vacuum check only runs while the mini gauge is pinned. Unpin it when you clamp another way, and jobs run without any vacuum check. (On ncSender without the floating panel, set "If the vacuum drops" to Off instead.)
 
-**Shop display on = check on (optional).** Set "Also check when a shop display is on" to Yes, and a switched-on shop display counts like a pinned mini gauge: the vacuum check runs even when the mini gauge is not pinned. Needs gauge firmware 1.8 and display firmware from the flasher.
+**When the check runs** is set under "Check the vacuum": *Only while pinned* (the default), *Pinned or display on* (a switched-on shop display counts like a pinned mini gauge; needs gauge firmware 1.8 and the newest display firmware from the flasher), or *Always*.
 
 Pin it and it stays on the main screen of every device, also after a restart and on remote browsers, until you unpin it. Drag it anywhere, pick one of five styles, and set its size with the Size slider. (Staying pinned everywhere needs ncSender Pro 2.0.317 or newer.)
 

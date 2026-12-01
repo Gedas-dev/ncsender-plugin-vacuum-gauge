@@ -39,6 +39,8 @@ var VG = {
   ip: null,          // gauge's own IP, learned from its reply
   displays: 0,       // shop displays reading the gauge right now (the gauge counts them)
   displaysAt: 0,
+  displaysKnown: false,   // false: the gauge firmware is too old to count displays
+  gaugeFw: null,
   // ncSender's own Safe Z setting (mm, machine coordinates), read from its API.
   safeZ: { value: null, at: 0, askedAt: 0, busy: false, error: null },
   port: 8090,        // ncSender's port; the plugin pages report the real one
@@ -82,9 +84,13 @@ function buildInitialConfig(raw) {
     miniStyle: VG_MINI_STYLES.indexOf(raw.miniStyle) >= 0 ? raw.miniStyle : 'number',
     miniSize: Math.round(vgNum(raw.miniSize, 230, VG_PANEL_MIN_W, VG_PANEL_W)),
     pinned: raw.pinned !== false,
-    // Off by default: a shop display that is switched on also turns the check on.
-    displayCheck: raw.displayCheck === true
+    // When the check runs: 'pinned' (only while the mini gauge is pinned, the
+    // default), 'display' (also while a shop display is switched on) or
+    // 'always'. Version 1.6.0 saved the middle one as displayCheck: true.
+    checkWhen: raw.checkWhen === 'always' || raw.checkWhen === 'display' || raw.checkWhen === 'pinned'
+      ? raw.checkWhen : (raw.displayCheck === true ? 'display' : 'pinned')
   };
+  cfg.displayCheck = cfg.checkWhen === 'display';
   VG.cfg = cfg;
   return cfg;
 }
@@ -146,7 +152,9 @@ function vgParse(body) {
     uptimeSec: typeof j.uptimeSec === 'number' ? j.uptimeSec : null,
     rssi: typeof j.rssi === 'number' ? j.rssi : null,
     ip: vgPrivateIp(j.ip),
-    displays: typeof j.displays === 'number' && j.displays > 0 ? Math.floor(j.displays) : 0
+    displays: typeof j.displays === 'number' && j.displays > 0 ? Math.floor(j.displays) : 0,
+    displaysKnown: typeof j.displays === 'number',
+    fw: typeof j.fw === 'string' ? j.fw.substring(0, 12) : null
   };
 }
 
@@ -202,6 +210,8 @@ function vgPoll(now) {
         if (r.ip) VG.ip = r.ip;
         VG.displays = r.displays;
         VG.displaysAt = t;
+        VG.displaysKnown = r.displaysKnown;
+        VG.gaugeFw = r.fw;
       } catch (e) {
         VG.lastError = 'Unexpected reply from the gauge';
         d.failedPolls++;
@@ -229,7 +239,8 @@ function vgGuardOn() {
   var cfg = VG.cfg;
   if (!cfg || cfg.guardMode === 'off') return false;
   if (!pluginContext.overlay || cfg.pinned) return true;
-  return cfg.displayCheck && vgDisplaysOn(Date.now()) > 0;
+  if (cfg.checkWhen === 'always') return true;
+  return cfg.checkWhen === 'display' && vgDisplaysOn(Date.now()) > 0;
 }
 
 function vgGuard(now) {
@@ -541,6 +552,8 @@ function onRequest(payload) {
       mode: VG.cfg ? VG.cfg.guardMode : 'off',
       active: vgGuardOn(),
       displays: vgDisplaysOn(now),
+      displaysKnown: VG.displaysKnown,
+      gaugeFw: VG.gaugeFw,
       weak: VG.weakSince > 0,
       lastAction: VG.lastAction,
       lastActionAgoMs: VG.lastActionAt ? now - VG.lastActionAt : null,

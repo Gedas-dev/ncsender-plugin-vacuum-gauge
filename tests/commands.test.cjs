@@ -53,7 +53,9 @@ test('settings saved by older versions load unchanged', () => {
   const old13 = Object.assign({}, old12, { guardMode: 'stop', liftMm: 15, miniStyle: 'dial', miniSize: 180, pinned: false });
   const d = world().cfg(old13);
   for (const k of Object.keys(old13)) eq(d[k], old13[k], k);
-  eq(d.displayCheck, false, 'new option stays off for old settings');
+  eq(d.checkWhen, 'pinned', 'new option stays off for old settings');
+  eq(world().cfg(Object.assign({}, old13, { displayCheck: true })).checkWhen, 'display', '1.6.0 setting carries over');
+  eq(world().cfg({ checkWhen: 'nonsense' }).checkWhen, 'pinned', 'bad value falls back');
 });
 test('bad settings are replaced by defaults, not passed through', () => {
   const c = world().cfg({ guardMode: 'explode', pollMs: 1, liftMm: 9999, miniStyle: 'x', raiseTo: 'moon', greenAt: 'abc' });
@@ -95,8 +97,8 @@ test('ncSender without the floating panel: the check follows the setting', () =>
 function gaugeSays(w, displays, ageMs) {
   w.run('VG.displays=' + displays + '; VG.displaysAt=Date.now()-' + (ageMs || 0));
 }
-test('"also check when a shop display is on" is off by default', () => {
-  eq(world().cfg({}).displayCheck, false);
+test('"Check the vacuum" starts as "Only while pinned"', () => {
+  eq(world().cfg({}).checkWhen, 'pinned');
   for (const m of ['warn', 'hold', 'park', 'stop']) {
     const w = world(); w.cfg(Object.assign({ guardMode: m, pinned: false }, BASE)); gaugeSays(w, 1); w.vacuum(-1, 6000);
     eq(w.sent, [], m); eq(w.notices.length, 0, m);
@@ -113,6 +115,18 @@ test('unpinned + display check on, but no display on: the check stays off', () =
   eq(w.sent, []); eq(w.notices.length, 0);
   const old = world(); old.cfg(Object.assign({ guardMode: 'hold', pinned: false, displayCheck: true }, BASE)); gaugeSays(old, 1, 60000); old.vacuum(-1, 6000);
   eq(old.sent, [], 'a display last seen a minute ago does not count');
+});
+test('"Always": the check acts while unpinned, with no display and an old gauge', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'park', pinned: false, checkWhen: 'always' }, BASE)); w.vacuum(-3, 4000);
+  eq(w.sent, ['\x84']); eq(w.run('onRequest({action:"status"}).guard.active'), true);
+  const off = world(); off.cfg(Object.assign({ guardMode: 'off', pinned: false, checkWhen: 'always' }, BASE)); off.vacuum(-1, 6000); eq(off.sent, [], 'mode off still wins');
+  const idle = world(); idle.state.jobStatus = 'idle'; idle.cfg(Object.assign({ guardMode: 'stop', pinned: false, checkWhen: 'always' }, BASE)); idle.vacuum(-1, 6000); eq(idle.sent, [], 'nothing without a running job');
+});
+test('an old gauge is reported as not counting displays', () => {
+  const w = world();
+  eq(w.run('vgParse(\'{"inHg":-20,"fw":"1.2"}\').displaysKnown'), false);
+  eq(w.run('vgParse(\'{"inHg":-20,"fw":"1.8","displays":0}\').displaysKnown'), true);
+  eq(w.run('vgParse(\'{"inHg":-20,"fw":"1.2"}\').fw'), '1.2');
 });
 test('mode off wins over a display being on', () => {
   const w = world(); w.cfg(Object.assign({ guardMode: 'off', pinned: false, displayCheck: true }, BASE)); gaugeSays(w, 1); w.vacuum(-1, 6000); eq(w.sent, []); eq(w.notices.length, 0);
