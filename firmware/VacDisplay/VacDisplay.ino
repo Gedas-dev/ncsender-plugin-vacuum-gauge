@@ -9,6 +9,11 @@
  *   Tap the screen to change the view: Dial, Number, Bar, Colour block.
  *   Every view fills the whole screen. The choice is remembered.
  *
+ * Temperature and humidity (optional): plug an M5Stack ENV III or ENV IV
+ * unit (or an SHT30, SHT40 or AHT20 sensor) into the red Port A. Or plug the
+ * sensor into the gauge instead: the display then shows the values the
+ * gauge sends.
+ *
  * Settings (WiFi and the gauge's address), two ways:
  *   1. Web flasher: type them on the flasher page; they are written to the
  *      display together with the firmware. Or
@@ -28,7 +33,7 @@
 #include <Preferences.h>
 #include <esp_partition.h>
 
-#define FW_VERSION "1.2"
+#define FW_VERSION "1.3"
 
 // ---------------- settings you change ----------------
 // Leave the WiFi lines as they are when you use the web flasher.
@@ -49,6 +54,7 @@ const char* NCSENDER_HOST = "";
 const int   NCSENDER_PORT = 8090;
 
 const int   BRIGHTNESS    = 170;   // 0-255
+const bool  FAHRENHEIT    = false; // temperature in Fahrenheit instead of Celsius
 // ------------------------------------------------------
 
 const int W = 320, H = 240;
@@ -67,6 +73,10 @@ String lastError = "Connecting to WiFi";
 
 // Settings in use: from the lines above, or saved by the web flasher.
 String wifiSsid, wifiPass, gaugeHost, ncHost;
+bool useFahrenheit = false;
+// Temperature and humidity sent by the gauge, when it has a sensor.
+bool gaugeClimate = false;
+float gaugeTempC = 0, gaugeHumidity = 0;
 const int SCREEN_COUNT = 4;
 int screenStyle = 0;               // 0 dial, 1 number, 2 bar, 3 colour block
 
@@ -148,7 +158,11 @@ void pollGauge() {
     int code = http.GET();
     if (code == 200) {
       float v;
-      if (jsonNumber(http.getString(), "inHg", v)) {
+      String body = http.getString();
+      float t, h;
+      gaugeClimate = jsonNumber(body, "tempC", t) && jsonNumber(body, "humidity", h);
+      if (gaugeClimate) { gaugeTempC = t; gaugeHumidity = h; }
+      if (jsonNumber(body, "inHg", v)) {
         inHg = v;
         haveReading = true;
         lastOkMs = millis();
@@ -190,6 +204,144 @@ void pollLevels() {
 }
 
 // ---------- drawing ----------
+
+bool fresh() { return haveReading && millis() - lastOkMs <= STALE_MS; }
+
+// The sensor plugs into the red Port A (the external I2C port).
+bool climateWrite(uint8_t addr, const uint8_t* data, size_t n) {
+  if (!M5.Ex_I2C.start(addr, false, 100000)) { M5.Ex_I2C.stop(); return false; }
+  bool ok = M5.Ex_I2C.write(data, n);
+  return M5.Ex_I2C.stop() && ok;
+}
+bool climateRead(uint8_t addr, uint8_t* out, size_t n) {
+  if (!M5.Ex_I2C.start(addr, true, 100000)) { M5.Ex_I2C.stop(); return false; }
+  bool ok = M5.Ex_I2C.read(out, n, true);
+  return M5.Ex_I2C.stop() && ok;
+}
+
+// ---------- temperature and humidity sensor (optional) ----------
+//
+// Any of these on the I2C pins is found by itself:
+//   SHT40 / SHT41 / SHT45, SHT30 / SHT31 / SHT35 (M5Stack ENV III and ENV IV
+//   units use these), AHT20 / AHT10.
+// Nothing connected is fine too: the reading is then simply not shown.
+
+enum ClimateKind { CLIMATE_NONE, CLIMATE_SHT4X, CLIMATE_SHT3X, CLIMATE_AHT };
+ClimateKind climateKind = CLIMATE_NONE;
+uint8_t climateAddr = 0;
+float climateTempC = NAN, climateHumidity = NAN;
+unsigned long climateNextMs = 0;
+int climateFails = 0;
+
+uint8_t shtCrc(const uint8_t* d) {
+  uint8_t crc = 0xFF;
+  for (int i = 0; i < 2; i++) {
+    crc ^= d[i];
+    for (int b = 0; b < 8; b++) crc = (crc & 0x80) ? (uint8_t)((crc << 1) ^ 0x31) : (uint8_t)(crc << 1);
+  }
+  return crc;
+}
+
+// Sends a command, waits, reads 6 bytes and checks both checksums.
+bool shtAsk(uint8_t addr, const uint8_t* cmd, size_t n, int waitMs, uint8_t* out) {
+  if (!climateWrite(addr, cmd, n)) return false;
+  delay(waitMs);
+  if (!climateRead(addr, out, 6)) return false;
+  return shtCrc(out) == out[2] && shtCrc(out + 3) == out[5];
+}
+
+bool climateDetect() {
+  uint8_t b[6];
+  static const uint8_t SHT4_SERIAL[1] = { 0x89 }, SHT3_MEASURE[2] = { 0x24, 0x00 };
+  static const uint8_t AHT_INIT[3] = { 0xBE, 0x08, 0x00 }, AHT_MEASURE[3] = { 0xAC, 0x33, 0x00 };
+  for (uint8_t addr = 0x44; addr <= 0x45; addr++) {
+    if (shtAsk(addr, SHT4_SERIAL, 1, 10, b))  { climateKind = CLIMATE_SHT4X; climateAddr = addr; return true; }
+    if (shtAsk(addr, SHT3_MEASURE, 2, 20, b)) { climateKind = CLIMATE_SHT3X; climateAddr = addr; return true; }
+  }
+  if (climateWrite(0x38, AHT_INIT, 3)) {
+    delay(20);
+    if (climateWrite(0x38, AHT_MEASURE, 3)) {
+      delay(90);
+      if (climateRead(0x38, b, 6) && (b[0] & 0x80) == 0) { climateKind = CLIMATE_AHT; climateAddr = 0x38; return true; }
+    }
+  }
+  return false;
+}
+
+bool climateMeasure() {
+  uint8_t b[6];
+  if (climateKind == CLIMATE_SHT4X) {
+    static const uint8_t CMD[1] = { 0xFD };
+    if (!shtAsk(climateAddr, CMD, 1, 10, b)) return false;
+    climateTempC = -45.0f + 175.0f * ((b[0] << 8) | b[1]) / 65535.0f;
+    climateHumidity = -6.0f + 125.0f * ((b[3] << 8) | b[4]) / 65535.0f;
+  } else if (climateKind == CLIMATE_SHT3X) {
+    static const uint8_t CMD[2] = { 0x24, 0x00 };
+    if (!shtAsk(climateAddr, CMD, 2, 20, b)) return false;
+    climateTempC = -45.0f + 175.0f * ((b[0] << 8) | b[1]) / 65535.0f;
+    climateHumidity = 100.0f * ((b[3] << 8) | b[4]) / 65535.0f;
+  } else if (climateKind == CLIMATE_AHT) {
+    static const uint8_t CMD[3] = { 0xAC, 0x33, 0x00 };
+    if (!climateWrite(climateAddr, CMD, 3)) return false;
+    delay(90);
+    if (!climateRead(climateAddr, b, 6) || (b[0] & 0x80)) return false;
+    uint32_t h = ((uint32_t)b[1] << 12) | ((uint32_t)b[2] << 4) | (b[3] >> 4);
+    uint32_t t = ((uint32_t)(b[3] & 0x0F) << 16) | ((uint32_t)b[4] << 8) | b[5];
+    climateHumidity = h * 100.0f / 1048576.0f;
+    climateTempC = t * 200.0f / 1048576.0f - 50.0f;
+  } else {
+    return false;
+  }
+  if (climateHumidity < 0) climateHumidity = 0;
+  if (climateHumidity > 100) climateHumidity = 100;
+  return true;
+}
+
+// Call often. Reads the sensor every 5 seconds; looks for one every 30.
+void climateStep() {
+  unsigned long now = millis();
+  if ((long)(now - climateNextMs) < 0) return;
+  if (climateKind == CLIMATE_NONE) {
+    climateNextMs = now + (climateDetect() ? 100 : 30000);
+    return;
+  }
+  climateNextMs = now + 5000;
+  if (climateMeasure()) { climateFails = 0; return; }
+  if (++climateFails >= 3) {          // unplugged
+    climateKind = CLIMATE_NONE;
+    climateTempC = NAN;
+    climateHumidity = NAN;
+    climateFails = 0;
+  }
+}
+
+// What to show: this display's own sensor if one is plugged in, otherwise
+// the values the gauge sends (when a sensor is plugged into the gauge).
+bool climateNow(float& tempC, float& humidity) {
+  if (climateKind != CLIMATE_NONE && !isnan(climateTempC)) { tempC = climateTempC; humidity = climateHumidity; return true; }
+  if (gaugeClimate && fresh()) { tempC = gaugeTempC; humidity = gaugeHumidity; return true; }
+  return false;
+}
+String tempText(float tempC) {
+  return useFahrenheit ? String(tempC * 9.0f / 5.0f + 32.0f, 0) : String(tempC, 1);
+}
+
+// Draws "21.5 C  45%" (with a degree ring) ending at xRight. Nothing when
+// there is no reading.
+void drawClimate(int xRight, int y, uint16_t color) {
+  float t, h;
+  if (!climateNow(t, h)) return;
+  String temp = tempText(t);
+  String rest = String(useFahrenheit ? "F" : "C") + "  " + String(h, 0) + "%";
+  canvas.setFont(&fonts::FreeSans9pt7b);
+  canvas.setTextColor(color);
+  canvas.setTextDatum(middle_left);
+  int wRest = canvas.textWidth(rest), wTemp = canvas.textWidth(temp);
+  int x = xRight - wRest - 8 - wTemp;
+  canvas.drawString(temp, x, y);
+  canvas.drawCircle(x + wTemp + 4, y - 5, 2, color);        // degree sign
+  canvas.drawString(rest, x + wTemp + 8, y);
+}
 
 float fracOf(float v) {
   float f = -v / 30.0;
@@ -268,6 +420,8 @@ void drawDial(Zone z) {
     canvas.setFont(&fonts::Font2);
     canvas.setTextDatum(middle_right);
     canvas.drawString(lastError, 314, 13);
+  } else {
+    drawClimate(314, 13, muted);
   }
 }
 
@@ -276,6 +430,7 @@ void drawNumber(Zone z) {
   uint16_t bg = rgb(18, 26, 34), fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
   canvas.fillScreen(bg);
   drawStatus(z, fg);
+  drawClimate(314, 13, muted);
   canvas.setFont(&fonts::Font8);
   canvas.setTextDatum(middle_center);
   canvas.setTextColor(fg);
@@ -289,6 +444,7 @@ void drawBar(Zone z) {
   uint16_t bg = rgb(18, 26, 34), fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
   canvas.fillScreen(bg);
   drawStatus(z, fg);
+  drawClimate(314, 13, muted);
   canvas.setFont(&fonts::Font8);
   canvas.setTextDatum(middle_center);
   canvas.setTextColor(fg);
@@ -319,6 +475,7 @@ void drawBlock(Zone z) {
   canvas.drawString(numberText(z), W / 2, 124);
   canvas.setFont(&fonts::FreeSansBold12pt7b);
   canvas.drawString(z == Z_OFF && lastError.length() ? lastError : String("inHg"), W / 2, 208);
+  if (z != Z_OFF) drawClimate(314, 226, fg);
 }
 
 void draw() {
@@ -347,10 +504,10 @@ void message(const char* line1, const String& line2) {
 //
 // The flasher page writes a small block at the start of the unused data
 // partition ("spiffs" or "ffat"):
-//   "VDCFG2\0\0"  8 bytes
+//   "VDCFG3\0\0"  8 bytes
 //   id             4 bytes, a random number, new for every flash
-//   5 texts        WiFi name, password, gauge address, ncSender address,
-//                  time zone: 1 length byte + the text
+//   6 texts        WiFi name, password, gauge address, ncSender address,
+//                  time zone, options ("F" = Fahrenheit): 1 length byte + the text
 //   checksum       4 bytes, CRC-32 of everything before it
 // It is copied into the saved settings once per id.
 
@@ -365,11 +522,11 @@ uint32_t vdCrc32(const uint8_t* data, size_t len) {
 
 // Reads the block. Returns false if there is none or it is damaged.
 bool vdParseFlashed(const uint8_t* buf, size_t size, uint32_t* id, String* texts) {
-  static const uint8_t MAGIC[8] = { 'V', 'D', 'C', 'F', 'G', '2', 0, 0 };
-  if (size < 21 || memcmp(buf, MAGIC, 8) != 0) return false;
+  static const uint8_t MAGIC[8] = { 'V', 'D', 'C', 'F', 'G', '3', 0, 0 };
+  if (size < 22 || memcmp(buf, MAGIC, 8) != 0) return false;
   size_t pos = 12;
-  const size_t maxLen[5] = { 32, 64, 63, 63, 63 };
-  for (int f = 0; f < 5; f++) {
+  const size_t maxLen[6] = { 32, 64, 63, 63, 63, 8 };
+  for (int f = 0; f < 6; f++) {
     if (pos + 1 > size) return false;
     size_t len = buf[pos++];
     if (len > maxLen[f] || pos + len + 4 > size) return false;
@@ -390,14 +547,14 @@ void importFlashedSettings() {
   static uint8_t buf[320];
   if (esp_partition_read(part, 0, buf, sizeof(buf)) != ESP_OK) return;
   uint32_t id = 0;
-  String texts[5];
+  String texts[6];
   if (!vdParseFlashed(buf, sizeof(buf), &id, texts)) return;
   if (prefs.getBool("cfgset", false) && prefs.getUInt("cfgid", 0) == id) return;   // already taken over
   prefs.putString("ssid", texts[0]);
   prefs.putString("pass", texts[1]);
   prefs.putString("gauge", texts[2]);
   prefs.putString("ncsender", texts[3]);
-  prefs.putString("tz", texts[4]);
+  prefs.putBool("fahrenheit", texts[5].indexOf('F') >= 0);
   prefs.putUInt("cfgid", id);
   prefs.putBool("cfgset", true);
 }
@@ -425,6 +582,7 @@ void setup() {
   gaugeHost = typedIn ? String(GAUGE_HOST) : prefs.getString("gauge", "");
   if (gaugeHost.length() == 0) gaugeHost = GAUGE_HOST;
   ncHost    = NCSENDER_HOST[0] ? String(NCSENDER_HOST) : prefs.getString("ncsender", "");
+  useFahrenheit = FAHRENHEIT || (!typedIn && prefs.getBool("fahrenheit", false));
 
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("vac-display");
@@ -457,6 +615,7 @@ void loop() {
   if (now - lastPollMs >= POLL_MS) {
     lastPollMs = now;
     pollGauge();
+    climateStep();
     draw();
     lastDrawMs = millis();
   }

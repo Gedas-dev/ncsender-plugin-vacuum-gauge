@@ -7,6 +7,11 @@
 - **More boards (gauge firmware 1.5):** the flasher identifies the chip and also supports ESP32, ESP32-S2, ESP32-S3, ESP32-C3 and ESP32-C6 boards, with the sensor, light and button pins chosen on the page. The ATOM Lite stays the tested board
 - **WiFi setup from a phone:** a gauge without WiFi starts its own network `VacGauge-Setup` with a setup page. Hold the ATOM's button 5 seconds to erase the saved WiFi
 
+### 🌡️ Temperature and humidity
+- The shop displays show the workshop temperature and humidity when a sensor is fitted (M5Stack ENV III / ENV IV, SHT30, SHT40 or AHT20)
+- Plug it into a display, or into the gauge (ATOM Lite bottom pins G25 and G21) so every display and the gauge's web page show it
+- Gauge firmware 1.6, display firmware 1.3 (CoreS3 Lite) and 1.2 (Waveshare 5B). Celsius or Fahrenheit is chosen on the flasher page
+
 ### 🔁 From 1.5.0 and 1.4
 - **Pin = vacuum check on. Unpin = off.** The check only runs while the mini gauge is pinned. Unpin it when you clamp another way, and jobs run with no warning, hold or stop from the plugin
 - **Stop job + raise Z goes to your Safe Z height** set in ncSender. A fixed distance is still available under "Raise Z to"

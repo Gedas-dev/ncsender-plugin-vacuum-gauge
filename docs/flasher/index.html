@@ -124,6 +124,14 @@
       <input id="nc-host" type="text" maxlength="63" placeholder="192.168.1.20" autocomplete="off" autocapitalize="none" spellcheck="false">
       <small>With this, the display uses the same green and red levels as the ncSender plugin.</small>
     </div>
+    <div class="field" data-for="display">
+      <label for="units">Temperature</label>
+      <select id="units">
+        <option value="">Celsius (°C)</option>
+        <option value="F">Fahrenheit (°F)</option>
+      </select>
+      <small>Only used when a temperature and humidity sensor is fitted (see "Good to know").</small>
+    </div>
     <div class="field" data-for="clock">
       <label for="tz">Time zone for the clock</label>
       <select id="tz">
@@ -237,6 +245,21 @@
         <tr><td>Setup mode</td><td>Blinking white</td></tr>
         <tr><td>Sensor not plugged in</td><td>Blinking purple</td></tr>
       </table>
+    </div>
+  </details>
+  <details>
+    <summary>Temperature and humidity on the display</summary>
+    <div class="inner">
+      <p>The displays can show the workshop temperature and humidity. This needs one small sensor: an M5Stack ENV III or ENV IV unit, or an SHT30, SHT40 or AHT20 board. Without a sensor nothing extra is shown.</p>
+      <p>Plug it into <b>one</b> of these:</p>
+      <table>
+        <tr><th>Where</th><th>Pins</th></tr>
+        <tr><td>M5Stack CoreS3 Lite display</td><td>The red Port A</td></tr>
+        <tr><td>Waveshare 5 inch display</td><td>The I2C connector (3V3, GND, SDA, SCL)</td></tr>
+        <tr><td>ATOM Lite gauge</td><td>Bottom pins: 3V3, G, G25 (SDA), G21 (SCL)</td></tr>
+        <tr><td>Other gauge boards</td><td>ESP32-S3: 8 (SDA), 9 (SCL). ESP32-S2: 33, 35. ESP32-C3 and C6: 6, 7</td></tr>
+      </table>
+      <p>A sensor on the gauge is shown on every display and on the gauge's own web page. A sensor on a display is shown on that display only, and it wins if both are fitted.</p>
     </div>
   </details>
   <details>
@@ -394,7 +417,7 @@ function setButtons() {
   const problem = problems();
   $('flash').disabled = busy || !loader || !fits || !!problem;
   $('flash').className = loader && fits ? 'primary' : '';
-  for (const id of ['ssid', 'pass', 'ip', 'gauge-host', 'nc-host', 'tz', 'board', 'pin-sensor', 'led-type', 'pin-button']) $(id).disabled = busy;
+  for (const id of ['ssid', 'pass', 'ip', 'gauge-host', 'nc-host', 'tz', 'units', 'board', 'pin-sensor', 'led-type', 'pin-button']) $(id).disabled = busy;
   for (const el of document.querySelectorAll('input[name="fw"]')) el.disabled = busy;
 }
 
@@ -449,7 +472,7 @@ async function flash() {
     const ssid = $('ssid').value, pass = $('pass').value;
     log(firmware.name + ' v' + firmware.version + ' for ' + chip + '.');
     if (firmware.kind === 'display') {
-      files.push({ data: buildDisplayBlock(ssid, pass, $('gauge-host').value.trim(), $('nc-host').value.trim(), firmware.clock ? $('tz').value : ''), address: build.settingsAddress });
+      files.push({ data: buildDisplayBlock(ssid, pass, $('gauge-host').value.trim(), $('nc-host').value.trim(), firmware.clock ? $('tz').value : '', $('units').value), address: build.settingsAddress });
       log('WiFi "' + ssid + '", gauge at ' + $('gauge-host').value.trim() + '.');
     } else {
       const p = pins();

@@ -89,17 +89,17 @@ export function checkDisplaySettings(ssid, pass, gauge, ncsender) {
   return hostProblem(gauge, 'The gauge address') || (ncsender ? hostProblem(ncsender, 'The ncSender address') : '');
 }
 
-// One flash sector (4096 bytes): "VDCFG2", id, five texts, checksum.
+// One flash sector (4096 bytes): "VDCFG3", id, six texts, checksum.
 // timeZone is a POSIX time zone text such as "GMT0BST,M3.5.0/1,M10.5.0";
-// '' keeps the firmware's own.
-export function buildDisplayBlock(ssid, pass, gauge, ncsender, timeZone, id) {
+// '' keeps the firmware's own. options: "F" shows Fahrenheit, '' Celsius.
+export function buildDisplayBlock(ssid, pass, gauge, ncsender, timeZone, options, id) {
   const enc = new TextEncoder();
   const out = new Uint8Array(4096).fill(0xFF);
-  out.set([0x56, 0x44, 0x43, 0x46, 0x47, 0x32, 0, 0], 0);            // "VDCFG2\0\0"
+  out.set([0x56, 0x44, 0x43, 0x46, 0x47, 0x33, 0, 0], 0);            // "VDCFG3\0\0"
   if (id === undefined) id = crypto.getRandomValues(new Uint32Array(1))[0];
   new DataView(out.buffer).setUint32(8, id >>> 0, true);
   let pos = 12;
-  for (const text of [ssid, pass, gauge, ncsender, timeZone || '']) { const t = enc.encode(text); out[pos++] = t.length; out.set(t, pos); pos += t.length; }
+  for (const text of [ssid, pass, gauge, ncsender, timeZone || '', options || '']) { const t = enc.encode(text); out[pos++] = t.length; out.set(t, pos); pos += t.length; }
   new DataView(out.buffer).setUint32(pos, crc32(out.subarray(0, pos)), true);
   return out;
 }

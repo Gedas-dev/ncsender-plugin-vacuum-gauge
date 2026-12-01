@@ -15,6 +15,11 @@
  * The LED shows the zone: green / yellow / red. Blue = connecting to WiFi.
  * Blinking white = setup mode (see below).
  *
+ * Optional: a temperature and humidity sensor (SHT30, SHT40, AHT20, M5Stack
+ * ENV III / ENV IV unit) on the I2C pins. On the ATOM Lite these are the
+ * bottom pins G25 (SDA) and G21 (SCL), plus 3V3 and G. The shop display and
+ * the gauge's web page then show the workshop climate.
+ *
  * WiFi, three ways:
  *   1. Web flasher: type the WiFi on the flasher page; it is written to the
  *      gauge together with the firmware. Or
@@ -34,9 +39,10 @@
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <Wire.h>
 #include <esp_partition.h>
 
-#define FW_VERSION "1.5"
+#define FW_VERSION "1.6"
 
 // ---------------- settings you change ----------------
 // Leave the WiFi lines as they are to set WiFi from a phone (setup mode).
@@ -89,6 +95,17 @@ const int DEFAULT_BUTTON = 9;
 #error "This chip is not supported. Use an ESP32, ESP32-S2, ESP32-S3, ESP32-C3 or ESP32-C6."
 #endif
 const int LED_LEVEL  = 24;   // 0-255, a colour LED is very bright
+
+// I2C pins for the optional temperature and humidity sensor.
+#if CONFIG_IDF_TARGET_ESP32
+const int PIN_I2C_SDA = 25, PIN_I2C_SCL = 21;    // ATOM Lite bottom pins
+#elif CONFIG_IDF_TARGET_ESP32S3
+const int PIN_I2C_SDA = 8,  PIN_I2C_SCL = 9;
+#elif CONFIG_IDF_TARGET_ESP32S2
+const int PIN_I2C_SDA = 33, PIN_I2C_SCL = 35;
+#else                                            // ESP32-C3, ESP32-C6
+const int PIN_I2C_SDA = 6,  PIN_I2C_SCL = 7;
+#endif
 
 // Pins in use: the defaults above, or what the web flasher saved.
 int pinSensor = DEFAULT_SENSOR, pinLed = DEFAULT_LED, ledType = DEFAULT_LED_TYPE, pinButton = DEFAULT_BUTTON;
@@ -143,6 +160,113 @@ void plainLed(int onMs, int periodMs) {
   setLed(on ? LED_LEVEL : 0, 0, 0);
 }
 bool plainLedFitted() { return ledType == 2 || ledType == 3; }
+
+bool climateWrite(uint8_t addr, const uint8_t* data, size_t n) {
+  Wire.beginTransmission(addr);
+  Wire.write(data, n);
+  return Wire.endTransmission() == 0;
+}
+bool climateRead(uint8_t addr, uint8_t* out, size_t n) {
+  if (Wire.requestFrom(addr, (uint8_t)n) != n) return false;
+  for (size_t i = 0; i < n; i++) out[i] = Wire.read();
+  return true;
+}
+
+// ---------- temperature and humidity sensor (optional) ----------
+//
+// Any of these on the I2C pins is found by itself:
+//   SHT40 / SHT41 / SHT45, SHT30 / SHT31 / SHT35 (M5Stack ENV III and ENV IV
+//   units use these), AHT20 / AHT10.
+// Nothing connected is fine too: the reading is then simply not shown.
+
+enum ClimateKind { CLIMATE_NONE, CLIMATE_SHT4X, CLIMATE_SHT3X, CLIMATE_AHT };
+ClimateKind climateKind = CLIMATE_NONE;
+uint8_t climateAddr = 0;
+float climateTempC = NAN, climateHumidity = NAN;
+unsigned long climateNextMs = 0;
+int climateFails = 0;
+
+uint8_t shtCrc(const uint8_t* d) {
+  uint8_t crc = 0xFF;
+  for (int i = 0; i < 2; i++) {
+    crc ^= d[i];
+    for (int b = 0; b < 8; b++) crc = (crc & 0x80) ? (uint8_t)((crc << 1) ^ 0x31) : (uint8_t)(crc << 1);
+  }
+  return crc;
+}
+
+// Sends a command, waits, reads 6 bytes and checks both checksums.
+bool shtAsk(uint8_t addr, const uint8_t* cmd, size_t n, int waitMs, uint8_t* out) {
+  if (!climateWrite(addr, cmd, n)) return false;
+  delay(waitMs);
+  if (!climateRead(addr, out, 6)) return false;
+  return shtCrc(out) == out[2] && shtCrc(out + 3) == out[5];
+}
+
+bool climateDetect() {
+  uint8_t b[6];
+  static const uint8_t SHT4_SERIAL[1] = { 0x89 }, SHT3_MEASURE[2] = { 0x24, 0x00 };
+  static const uint8_t AHT_INIT[3] = { 0xBE, 0x08, 0x00 }, AHT_MEASURE[3] = { 0xAC, 0x33, 0x00 };
+  for (uint8_t addr = 0x44; addr <= 0x45; addr++) {
+    if (shtAsk(addr, SHT4_SERIAL, 1, 10, b))  { climateKind = CLIMATE_SHT4X; climateAddr = addr; return true; }
+    if (shtAsk(addr, SHT3_MEASURE, 2, 20, b)) { climateKind = CLIMATE_SHT3X; climateAddr = addr; return true; }
+  }
+  if (climateWrite(0x38, AHT_INIT, 3)) {
+    delay(20);
+    if (climateWrite(0x38, AHT_MEASURE, 3)) {
+      delay(90);
+      if (climateRead(0x38, b, 6) && (b[0] & 0x80) == 0) { climateKind = CLIMATE_AHT; climateAddr = 0x38; return true; }
+    }
+  }
+  return false;
+}
+
+bool climateMeasure() {
+  uint8_t b[6];
+  if (climateKind == CLIMATE_SHT4X) {
+    static const uint8_t CMD[1] = { 0xFD };
+    if (!shtAsk(climateAddr, CMD, 1, 10, b)) return false;
+    climateTempC = -45.0f + 175.0f * ((b[0] << 8) | b[1]) / 65535.0f;
+    climateHumidity = -6.0f + 125.0f * ((b[3] << 8) | b[4]) / 65535.0f;
+  } else if (climateKind == CLIMATE_SHT3X) {
+    static const uint8_t CMD[2] = { 0x24, 0x00 };
+    if (!shtAsk(climateAddr, CMD, 2, 20, b)) return false;
+    climateTempC = -45.0f + 175.0f * ((b[0] << 8) | b[1]) / 65535.0f;
+    climateHumidity = 100.0f * ((b[3] << 8) | b[4]) / 65535.0f;
+  } else if (climateKind == CLIMATE_AHT) {
+    static const uint8_t CMD[3] = { 0xAC, 0x33, 0x00 };
+    if (!climateWrite(climateAddr, CMD, 3)) return false;
+    delay(90);
+    if (!climateRead(climateAddr, b, 6) || (b[0] & 0x80)) return false;
+    uint32_t h = ((uint32_t)b[1] << 12) | ((uint32_t)b[2] << 4) | (b[3] >> 4);
+    uint32_t t = ((uint32_t)(b[3] & 0x0F) << 16) | ((uint32_t)b[4] << 8) | b[5];
+    climateHumidity = h * 100.0f / 1048576.0f;
+    climateTempC = t * 200.0f / 1048576.0f - 50.0f;
+  } else {
+    return false;
+  }
+  if (climateHumidity < 0) climateHumidity = 0;
+  if (climateHumidity > 100) climateHumidity = 100;
+  return true;
+}
+
+// Call often. Reads the sensor every 5 seconds; looks for one every 30.
+void climateStep() {
+  unsigned long now = millis();
+  if ((long)(now - climateNextMs) < 0) return;
+  if (climateKind == CLIMATE_NONE) {
+    climateNextMs = now + (climateDetect() ? 100 : 30000);
+    return;
+  }
+  climateNextMs = now + 5000;
+  if (climateMeasure()) { climateFails = 0; return; }
+  if (++climateFails >= 3) {          // unplugged
+    climateKind = CLIMATE_NONE;
+    climateTempC = NAN;
+    climateHumidity = NAN;
+    climateFails = 0;
+  }
+}
 
 float readVolts() {
   uint32_t mv = 0;
@@ -204,11 +328,15 @@ void handleVacuum() {
   }
   // "ip" lets the ncSender plugin talk to the gauge by address, so it does not
   // depend on the .local name being looked up again every few minutes.
-  char buf[340];
+  char climate[48] = "\"tempC\":null,\"humidity\":null";
+  if (climateKind != CLIMATE_NONE && !isnan(climateTempC)) {
+    snprintf(climate, sizeof(climate), "\"tempC\":%.1f,\"humidity\":%.0f", climateTempC, climateHumidity);
+  }
+  char buf[400];
   snprintf(buf, sizeof(buf),
-    "{\"inHg\":%.2f,\"kPa\":%.2f,\"volts\":%.3f,\"zeroOffsetKpa\":%.2f,\"rssi\":%d,\"uptimeSec\":%lu,\"name\":\"%s\",\"ip\":\"%s\",\"fw\":\"" FW_VERSION "\",\"chip\":\"" CONFIG_IDF_TARGET "\",\"sensorPin\":%d}",
+    "{\"inHg\":%.2f,\"kPa\":%.2f,\"volts\":%.3f,\"zeroOffsetKpa\":%.2f,\"rssi\":%d,\"uptimeSec\":%lu,\"name\":\"%s\",\"ip\":\"%s\",\"fw\":\"" FW_VERSION "\",\"chip\":\"" CONFIG_IDF_TARGET "\",\"sensorPin\":%d,%s}",
     currentInHg(), currentKpa(), filteredVolts, zeroOffsetKpa, (int)WiFi.RSSI(), millis() / 1000UL, HOSTNAME,
-    WiFi.localIP().toString().c_str(), pinSensor);
+    WiFi.localIP().toString().c_str(), pinSensor, climate);
   server.send(200, "application/json", buf);
 }
 
@@ -248,11 +376,11 @@ const char PAGE[] PROGMEM = R"HTML(<!doctype html><html><head><meta charset="utf
 #v{font-size:22vw;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
 #u{font-size:5vw;opacity:.7}#s{margin-top:3vh;font-size:4vw;opacity:.7}
 button{margin-top:6vh;padding:12px 20px;font-size:16px;border-radius:8px;border:1px solid #556;background:none;color:inherit}</style>
-</head><body><div id="v">--.-</div><div id="u">inHg</div><div id="s"></div>
+</head><body><div id="v">--.-</div><div id="u">inHg</div><div id="s"></div><div id="c" style="opacity:.7;margin-top:1vh"></div>
 <button onclick="z()">Zero (pump off, hose open)</button>
 <script>
 async function t(){try{const r=await fetch('/api/vacuum');const j=await r.json();
-if(!r.ok)throw new Error(j.error);v.textContent=j.inHg.toFixed(1);s.textContent=j.kPa.toFixed(1)+' kPa'}
+if(!r.ok)throw new Error(j.error);v.textContent=j.inHg.toFixed(1);s.textContent=j.kPa.toFixed(1)+' kPa';c.textContent=j.tempC==null?'':j.tempC.toFixed(1)+' \u00B0C   '+j.humidity.toFixed(0)+' %'}
 catch(e){v.textContent='--.-';s.textContent=e.message||'no reading'}}
 async function z(){const r=await fetch('/api/zero',{method:'POST'});const j=await r.json();alert(j.ok?'Zeroed':j.error)}
 setInterval(t,500);t();
@@ -521,6 +649,8 @@ void setup() {
     pinMode(pinButton, INPUT_PULLUP);
 #endif
   }
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
+  Wire.setTimeOut(50);
   bootMs = millis();
 
   // WiFi typed into this file wins. Otherwise use the saved settings (from
@@ -601,6 +731,7 @@ void loop() {
   }
 
   if (setupMode) dns.processNextRequest();
+  climateStep();
 
   if (WiFi.status() != WL_CONNECTED) {
     if (wifiDownSince == 0) wifiDownSince = now;

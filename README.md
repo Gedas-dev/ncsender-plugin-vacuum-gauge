@@ -19,6 +19,7 @@ Pin it and it stays on the main screen of every device, also after a restart and
 ## New
 
 - **Web flasher:** program the gauge from your browser with a USB cable. Type your WiFi on the page; no Arduino needed.
+- **Temperature and humidity:** the shop displays show them when a small sensor is plugged into the display or the gauge.
 - **Shop displays too:** the flasher also programs the M5Stack CoreS3 Lite and the Waveshare 5 inch (ESP32-S3-Touch-LCD-5B) shop displays.
 - **More boards:** besides the ATOM Lite, the flasher works with ESP32, ESP32-S2, ESP32-S3, ESP32-C3 and ESP32-C6 boards. It identifies the chip and you choose the pins.
 - **WiFi setup from a phone:** a gauge without WiFi starts its own network `VacGauge-Setup` with a setup page.
@@ -71,6 +72,13 @@ Put the firmware on it with the [web flasher](https://gedas-dev.github.io/ncsend
 A **Waveshare ESP32-S3-Touch-LCD-5B** (5 inch, 1024 x 600) works too: choose **Shop Display: Waveshare 5 inch (5B)** in the flasher. It shows the vacuum while the pump runs and a clock when it is off. Source: [`firmware/VacDisplay5B`](firmware/VacDisplay5B) (Arduino needs the **LovyanGFX** library and **Tools -> PSRAM -> Enabled**).
 
 ![Preview drawing of the four display views](docs/shop-display-preview.png)
+
+### Temperature and humidity
+
+The displays can also show the workshop temperature and humidity. Add one small sensor: an M5Stack ENV III or ENV IV unit, or an SHT30, SHT40 or AHT20 board. It is found by itself; without one nothing extra is shown.
+
+- **On a display:** the red Port A on the CoreS3 Lite, or the I2C connector on the Waveshare screen.
+- **On the gauge:** the ATOM Lite's bottom pins 3V3, G, G25 (SDA) and G21 (SCL). Every display then shows it, and so does the gauge's own web page.
 
 ## Notes
 
