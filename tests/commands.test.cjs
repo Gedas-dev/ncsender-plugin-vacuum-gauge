@@ -56,6 +56,9 @@ test('settings saved by older versions load unchanged', () => {
   eq(d.checkWhen, 'pinned', 'new option stays off for old settings');
   eq(world().cfg(Object.assign({}, old13, { displayCheck: true })).checkWhen, 'display', '1.6.0 setting carries over');
   eq(world().cfg({ checkWhen: 'nonsense' }).checkWhen, 'pinned', 'bad value falls back');
+  eq(d.dialReverse, false, 'dial direction stays normal for old settings');
+  eq(world().cfg({ dialReverse: true }).dialReverse, true, 'reversed dial is kept');
+  eq(world().cfg({ dialReverse: 'yes' }).dialReverse, false, 'only a real true reverses the dial');
   for (const v of ['pinned', 'display', 'always', 'auto']) eq(world().cfg({ checkWhen: v }).checkWhen, v, v + ' is kept');
 });
 test('bad settings are replaced by defaults, not passed through', () => {

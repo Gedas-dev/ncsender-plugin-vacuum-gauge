@@ -170,13 +170,14 @@
     else if (r.guard && r.guard.weak) sub = 'Below the minimum for cutting';
     el('sub').textContent = sub;
     if (style === 'dial') {
+      var rev = cfg.dialReverse === true;      // 0 on the right, like a mechanical vacuum gauge
       var pt = function (f) { var t = (180 + f * 180) * Math.PI / 180; return (70 + 54 * Math.cos(t)).toFixed(2) + ' ' + (70 + 54 * Math.sin(t)).toFixed(2); };
-      var arc = function (a, b) { return b - a < 0.004 ? '' : 'M' + pt(a) + ' A54 54 0 0 1 ' + pt(b); };
-      var fy = frac(cfg.yellowAt), fg = frac(cfg.greenAt);
+      var arc = function (a, b) { if (b - a < 0.004) return ''; return rev ? 'M' + pt(1 - b) + ' A54 54 0 0 1 ' + pt(1 - a) : 'M' + pt(a) + ' A54 54 0 0 1 ' + pt(b); };
+      var fy = frac(cfg.yellowAt), fg = frac(cfg.greenAt), fn = ok ? frac(r.inHg) : 0;
       el('a-red').setAttribute('d', arc(0, fy));
       el('a-yel').setAttribute('d', arc(fy, fg));
       el('a-grn').setAttribute('d', arc(fg, 1));
-      el('needle').style.transform = 'rotate(' + ((ok ? frac(r.inHg) : 0) * 180 - 90).toFixed(1) + 'deg)';
+      el('needle').style.transform = 'rotate(' + ((rev ? 1 - fn : fn) * 180 - 90).toFixed(1) + 'deg)';
     } else if (style === 'bar') {
       el('s-red').style.width = (frac(cfg.yellowAt) * 100) + '%';
       el('s-yel').style.width = ((frac(cfg.greenAt) - frac(cfg.yellowAt)) * 100) + '%';

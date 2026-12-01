@@ -78,6 +78,9 @@ function buildInitialConfig(raw) {
     pollMs: vgNum(raw.pollMs, 500, 250, 5000),
     greenAt: green,
     yellowAt: yellow,
+    // Dial direction: false = 0 on the left (needle turns clockwise as the
+    // vacuum rises), true = 0 on the right, like a mechanical vacuum gauge.
+    dialReverse: raw.dialReverse === true,
     guardMode: mode,
     minVac: vgVac(raw.minVac, -10),
     guardDelaySec: vgNum(raw.guardDelaySec, 2, 0.5, 30),

@@ -41,7 +41,7 @@
 #include <esp_partition.h>
 #include "VacFont.h"   // smooth large text - keep this file in the same folder
 
-#define FW_VERSION "1.6"
+#define FW_VERSION "1.7"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
@@ -66,6 +66,8 @@ const bool  CLOCK_24H       = true;
 const char* TIME_ZONE       = "GMT0BST,M3.5.0/1,M10.5.0";
 // Temperature in Fahrenheit instead of Celsius.
 const bool  FAHRENHEIT      = false;
+// Dial with 0 on the right, like a mechanical vacuum gauge.
+const bool  DIAL_REVERSED = false;
 
 // Optional. Put the ncSender PC's IP address here (for example "192.168.1.20")
 // and the display uses the same green and red levels as the ncSender plugin.
@@ -184,6 +186,9 @@ String wifiProblem = "No WiFi";
 // Settings in use: from the lines above, or saved by the web flasher.
 String wifiSsid, wifiPass, gaugeHost, ncHost, timeZone;
 bool useFahrenheit = false;
+// Dial direction. false: 0 on the left, the needle turns clockwise as the
+// vacuum rises. true: 0 on the right, like a mechanical vacuum gauge.
+bool dialReverse = false;
 // Temperature and humidity sent by the gauge, when it has a sensor.
 bool gaugeClimate = false;
 float gaugeTempC = 0, gaugeHumidity = 0;
@@ -324,6 +329,15 @@ void pollLevels() {
         g = -fabs(g); y = -fabs(y);
         if (y < g) { float t = y; y = g; g = t; }
         GREEN_AT = g; YELLOW_AT = y;
+      }
+      // The dial direction chosen in the ncSender plugin wins, and is remembered.
+      int k = body.indexOf("\"dialReverse\"");
+      if (k >= 0) {
+        int c = body.indexOf(':', k);
+        String rest = c >= 0 ? body.substring(c + 1, c + 8) : String("");
+        rest.trim();
+        bool rev = rest.startsWith("true");
+        if (rev != dialReverse) { dialReverse = rev; prefs.putBool("dialrev", rev); }
       }
     }
     http.end();
@@ -497,6 +511,21 @@ void climateStep() {
   }
 }
 
+// The red, yellow and green parts of the dial.
+template <typename Canvas>
+void dialArcs(Canvas& c, int cx, int cy, int rIn, int rOut) {
+  float aY = dialDeg(fracOf(YELLOW_AT)), aG = dialDeg(fracOf(GREEN_AT));
+  if (dialReverse) {
+    c.fillArc(cx, cy, rIn, rOut, aY, 360, rgb(229, 72, 77));
+    c.fillArc(cx, cy, rIn, rOut, aG, aY, rgb(245, 184, 61));
+    c.fillArc(cx, cy, rIn, rOut, 180, aG, rgb(63, 185, 80));
+  } else {
+    c.fillArc(cx, cy, rIn, rOut, 180, aY, rgb(229, 72, 77));
+    c.fillArc(cx, cy, rIn, rOut, aY, aG, rgb(245, 184, 61));
+    c.fillArc(cx, cy, rIn, rOut, aG, 360, rgb(63, 185, 80));
+  }
+}
+
 // What to show: this display's own sensor if one is plugged in, otherwise
 // the values the gauge sends (when a sensor is plugged into the gauge).
 bool climateNow(float& tempC, float& humidity) {
@@ -514,6 +543,10 @@ String climateText() {
   if (!climateNow(t, h)) return "";
   return tempText(t) + "\u00B0" + (useFahrenheit ? "F" : "C") + "  " + String(h, 0) + "%";
 }
+
+// Angle on the dial (degrees, 180 = left end, 360 = right end) for a point
+// "frac" of the way along the scale (0 = no vacuum, 1 = 30 inHg).
+float dialDeg(float frac) { return dialReverse ? 360.0f - frac * 180.0f : 180.0f + frac * 180.0f; }
 
 float fracOf(float v) {
   float f = -v / 30.0;
@@ -596,18 +629,15 @@ void drawDial(Zone z) {
   uint16_t fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
   canvas.fillSprite(C_BG);
 
-  float aY = 180 + fracOf(YELLOW_AT) * 180, aG = 180 + fracOf(GREEN_AT) * 180;
-  canvas.fillArc(cx, cy, rIn, rOut, 180, aY, rgb(229, 72, 77));
-  canvas.fillArc(cx, cy, rIn, rOut, aY, aG, rgb(245, 184, 61));
-  canvas.fillArc(cx, cy, rIn, rOut, aG, 360, rgb(63, 185, 80));
+  dialArcs(canvas, cx, cy, rIn, rOut);
 
   for (int v = 5; v <= 25; v += 5) {
-    float a = (180 + (v / 30.0) * 180) * DEG_TO_RAD;
+    float a = dialDeg(v / 30.0) * DEG_TO_RAD;
     canvas.drawWideLine(cx + cos(a) * (rIn - 10), cy + sin(a) * (rIn - 10), cx + cos(a) * (rIn - 34), cy + sin(a) * (rIn - 34), 2, muted);
     label(String(v), cx + cos(a) * (rIn - 68), cy + sin(a) * (rIn - 68), &fonts::DejaVu24, muted, middle_center);
   }
 
-  float a = (180 + (z == Z_OFF ? 0 : fracOf(inHg)) * 180) * DEG_TO_RAD;
+  float a = dialDeg(z == Z_OFF ? 0 : fracOf(inHg)) * DEG_TO_RAD;
   float tx = cx + cos(a) * 300, ty = cy + sin(a) * 300;
   float px = -sin(a) * 16, py = cos(a) * 16;
   canvas.fillTriangle(tx, ty, cx + px, cy + py, cx - px, cy - py, fg);
@@ -725,16 +755,13 @@ void drawDialUpright(Zone z) {
   canvas.fillSprite(C_BG);
   statusUpright(z, fg);
 
-  float aY = 180 + fracOf(YELLOW_AT) * 180, aG = 180 + fracOf(GREEN_AT) * 180;
-  canvas.fillArc(cx, cy, rIn, rOut, 180, aY, rgb(229, 72, 77));
-  canvas.fillArc(cx, cy, rIn, rOut, aY, aG, rgb(245, 184, 61));
-  canvas.fillArc(cx, cy, rIn, rOut, aG, 360, rgb(63, 185, 80));
+  dialArcs(canvas, cx, cy, rIn, rOut);
   for (int v = 5; v <= 25; v += 5) {
-    float a = (180 + (v / 30.0) * 180) * DEG_TO_RAD;
+    float a = dialDeg(v / 30.0) * DEG_TO_RAD;
     canvas.drawWideLine(cx + cos(a) * (rIn - 8), cy + sin(a) * (rIn - 8), cx + cos(a) * (rIn - 26), cy + sin(a) * (rIn - 26), 2, muted);
     label(String(v), cx + cos(a) * (rIn - 54), cy + sin(a) * (rIn - 54), &fonts::DejaVu24, muted, middle_center);
   }
-  float a = (180 + (z == Z_OFF ? 0 : fracOf(inHg)) * 180) * DEG_TO_RAD;
+  float a = dialDeg(z == Z_OFF ? 0 : fracOf(inHg)) * DEG_TO_RAD;
   float tx = cx + cos(a) * 204, ty = cy + sin(a) * 204;
   float px = -sin(a) * 13, py = cos(a) * 13;
   canvas.fillTriangle(tx, ty, cx + px, cy + py, cx - px, cy - py, fg);
@@ -857,7 +884,8 @@ void message(const char* line1, const String& line2) {
 //   "VDCFG3\0\0"  8 bytes
 //   id             4 bytes, a random number, new for every flash
 //   6 texts        WiFi name, password, gauge address, ncSender address,
-//                  time zone, options ("F" = Fahrenheit): 1 length byte + the text
+//                  time zone, options ("F" = Fahrenheit, "R" = dial with 0 on
+//                  the right): 1 length byte + the text
 //   checksum       4 bytes, CRC-32 of everything before it
 // It is copied into the saved settings once per id.
 
@@ -906,6 +934,7 @@ void importFlashedSettings() {
   prefs.putString("ncsender", texts[3]);
   prefs.putString("tz", texts[4]);
   prefs.putBool("fahrenheit", texts[5].indexOf('F') >= 0);
+  prefs.putBool("dialrev", texts[5].indexOf('R') >= 0);
   prefs.putUInt("cfgid", id);
   prefs.putBool("cfgset", true);
 }
@@ -1010,6 +1039,7 @@ void setup() {
   timeZone  = typedIn ? String(TIME_ZONE) : prefs.getString("tz", "");
   if (timeZone.length() == 0) timeZone = TIME_ZONE;
   useFahrenheit = FAHRENHEIT || (!typedIn && prefs.getBool("fahrenheit", false));
+  dialReverse = DIAL_REVERSED || prefs.getBool("dialrev", false);
 
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("vac-display");

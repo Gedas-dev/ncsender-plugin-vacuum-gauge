@@ -66,6 +66,13 @@
         <label for="vg-yellow">Red when weaker than<small>inHg; between the two is yellow</small></label>
         <input id="vg-yellow" type="number" step="0.5" min="0" max="30">
       </div>
+      <div class="vg-row">
+        <label for="vg-dialdir">Dial direction<small>For the dial here, the mini gauge and the shop displays</small></label>
+        <select id="vg-dialdir">
+          <option value="left">0 on the left</option>
+          <option value="right">0 on the right</option>
+        </select>
+      </div>
 
       <hr class="vg-sep">
       <h4>Check while a job runs</h4>
@@ -167,6 +174,7 @@
       pollMs: DEFAULTS.pollMs,
       greenAt: vac(raw.greenAt, DEFAULTS.greenAt),
       yellowAt: vac(raw.yellowAt, DEFAULTS.yellowAt),
+      dialReverse: raw.dialReverse === true,
       guardMode: raw.guardMode === 'off' || raw.guardMode === 'hold' || raw.guardMode === 'park' || raw.guardMode === 'stop' ? raw.guardMode : 'warn',
       minVac: vac(raw.minVac, DEFAULTS.minVac),
       guardDelaySec: Math.min(30, Math.max(0.5, parseFloat(raw.guardDelaySec) || DEFAULTS.guardDelaySec)),
@@ -332,13 +340,15 @@
       }
 
       if (st === 'dial') {
+        var rev = cfg.dialReverse === true;
         var pt = function (f) { var t = (180 + f * 180) * Math.PI / 180; return (70 + 54 * Math.cos(t)).toFixed(2) + ' ' + (70 + 54 * Math.sin(t)).toFixed(2); };
-        var arc = function (f1, f2) { return f2 - f1 < 0.004 ? '' : 'M' + pt(f1) + ' A54 54 0 0 1 ' + pt(f2); };
-        var fy = frac(cfg.yellowAt), fg = frac(cfg.greenAt);
+        // f1..f2 along the scale; mirrored when the dial is reversed
+        var arc = function (f1, f2) { if (f2 - f1 < 0.004) return ''; return rev ? 'M' + pt(1 - f2) + ' A54 54 0 0 1 ' + pt(1 - f1) : 'M' + pt(f1) + ' A54 54 0 0 1 ' + pt(f2); };
+        var fy = frac(cfg.yellowAt), fg = frac(cfg.greenAt), fn = ok ? frac(r.inHg) : 0;
         q('arc-red').setAttribute('d', arc(0, fy));
         q('arc-yellow').setAttribute('d', arc(fy, fg));
         q('arc-green').setAttribute('d', arc(fg, 1));
-        q('needle').setAttribute('transform', 'rotate(' + ((ok ? frac(r.inHg) : 0) * 180 - 90).toFixed(1) + ' 70 70)');
+        q('needle').setAttribute('transform', 'rotate(' + ((rev ? 1 - fn : fn) * 180 - 90).toFixed(1) + ' 70 70)');
       } else if (st === 'bar') {
         q('seg-red').style.width = (frac(cfg.yellowAt) * 100) + '%';
         q('seg-yellow').style.width = ((frac(cfg.greenAt) - frac(cfg.yellowAt)) * 100) + '%';
@@ -440,16 +450,21 @@
   var $ = function (id) { return root.querySelector('#' + id); };
   var CX = 120, CY = 120, R = 92, MAXV = 30;
 
-  function angle(v) { return 135 + (Math.min(MAXV, Math.max(0, -v)) / MAXV) * 270; }
+  // Reversed: 0 on the right and the needle turns the other way, like a
+  // mechanical vacuum gauge.
+  var dialReverse = false;
+  function angle(v) { var f = Math.min(MAXV, Math.max(0, -v)) / MAXV; return dialReverse ? 405 - f * 270 : 135 + f * 270; }
   function pt(a, r) { var t = a * Math.PI / 180; return [CX + r * Math.cos(t), CY + r * Math.sin(t)]; }
   function arc(v1, v2) {
     var a1 = angle(v1), a2 = angle(v2);
+    if (a2 < a1) { var sw = a1; a1 = a2; a2 = sw; }
     if (a2 - a1 < 0.5) return '';
     var p1 = pt(a1, R), p2 = pt(a2, R);
     return 'M' + p1[0].toFixed(2) + ' ' + p1[1].toFixed(2) + ' A' + R + ' ' + R + ' 0 ' + (a2 - a1 > 180 ? 1 : 0) + ' 1 ' + p2[0].toFixed(2) + ' ' + p2[1].toFixed(2);
   }
 
   function drawScale(cfg) {
+    dialReverse = cfg.dialReverse === true;
     $('vg-arc-red').setAttribute('d', arc(0, cfg.yellowAt));
     $('vg-arc-yellow').setAttribute('d', arc(cfg.yellowAt, cfg.greenAt));
     $('vg-arc-green').setAttribute('d', arc(cfg.greenAt, -MAXV));
@@ -467,6 +482,7 @@
     $('vg-device').value = cfg.device;
     $('vg-green').value = Math.abs(cfg.greenAt);
     $('vg-yellow').value = Math.abs(cfg.yellowAt);
+    $('vg-dialdir').value = cfg.dialReverse ? 'right' : 'left';
     $('vg-mode').value = cfg.guardMode;
     $('vg-min').value = Math.abs(cfg.minVac);
     $('vg-delay').value = cfg.guardDelaySec;
@@ -481,6 +497,7 @@
       device: $('vg-device').value,
       greenAt: $('vg-green').value,
       yellowAt: $('vg-yellow').value,
+      dialReverse: $('vg-dialdir').value === 'right',
       guardMode: $('vg-mode').value,
       minVac: $('vg-min').value,
       guardDelaySec: $('vg-delay').value,
