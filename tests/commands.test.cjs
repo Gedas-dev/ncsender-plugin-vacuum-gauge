@@ -1,0 +1,134 @@
+// Tests for plugin/commands.js. Run: node tests/commands.test.cjs
+// The plugin script is loaded into a sandbox with a simulated ncSender
+// (pluginContext), a simulated gauge and a simulated machine.
+const fs = require('fs'), vm = require('vm'), path = require('path');
+const SRC = fs.readFileSync(path.join(__dirname, '..', 'plugin', 'commands.js'), 'utf8').replace(/^export\s*\{[^}]*\};?\s*$/m, '');
+
+// One simulated world. opt.panel=false gives an ncSender without the floating panel.
+function world(opt) {
+  opt = opt || {};
+  const w = { sent: [], notices: [], stops: 0, calls: [], safeZ: { ok: true, status: 200, body: '{"key":"safeZHeight","value":-5}' },
+    state: { machineStatus: 'Run', mpos: { z: -40 }, line: 12, jobStatus: 'running' }, p41: 1 };
+  const pc = {
+    setInterval() {},
+    http: { request(o, cb) { cb(o.url.indexOf('safeZHeight') >= 0 ? w.safeZ : { ok: true, status: 200, body: '{"inHg":-20,"volts":1}' }); return true; } },
+    sendCommand(c) { w.sent.push(c); }, stopJob() { w.stops++; w.sent.push('STOPJOB'); },
+    showNotice(title, msg, details) { w.notices.push({ title, msg, details }); },
+    getServerState() { return w.state; }, getFirmwareSetting(n) { return n === 41 ? w.p41 : null; }
+  };
+  if (opt.panel !== false) pc.overlay = { set() { w.calls.push('set'); }, show() { w.calls.push('show'); }, hide() { w.calls.push('hide'); } };
+  const ctx = vm.createContext({ pluginContext: pc, console });
+  vm.runInContext(SRC, ctx);
+  w.run = (code) => vm.runInContext(code, ctx);
+  w.cfg = (c) => { ctx.__c = c; return w.run('buildInitialConfig(__c)'); };
+  // Vacuum reading v for ms milliseconds, checked every 250 ms.
+  w.vacuum = (v, ms) => { ctx.__v = v; for (let t = 0; t <= ms; t += 250) { ctx.__t = (w.t = (w.t || 1e9) + 250); w.run('VG.inHg=__v; VG.lastOkAt=__t; vgGuard(__t)'); } };
+  // Runs the stop sequence until it ends (machine idle).
+  w.finishStop = () => { w.state.machineStatus = 'Idle'; w.state.jobStatus = 'idle';
+    for (let i = 0; i < 40; i++) { ctx.__t = (w.t += 250); w.run('vgSafeZStep(__t); if (VG.seq) vgStopStep(__t)'); } };
+  return w;
+}
+
+let passed = 0, failed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log('PASS  ' + name); }
+  catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + (e && e.message)); }
+}
+function eq(a, b, what) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((what || 'value') + ': got ' + JSON.stringify(a) + ', expected ' + JSON.stringify(b)); }
+function ok(c, what) { if (!c) throw new Error(what || 'condition is false'); }
+const BASE = { minVac: -10, guardDelaySec: 1 };
+
+test('the script never calls pluginContext.log (it crashes the packaged app)', () => {
+  ok(!/pluginContext\s*\.\s*log\s*\(/.test(SRC));
+});
+test('buildInitialConfig exists and gives safe defaults', () => {
+  const c = world().cfg({});
+  eq(c.guardMode, 'warn', 'guardMode'); eq(c.raiseTo, 'safez', 'raiseTo'); eq(c.pinned, true, 'pinned');
+  eq(c.device, 'vac-gauge.local', 'device'); eq([c.greenAt, c.yellowAt, c.minVac], [-15, -8, -10], 'levels');
+});
+test('settings saved by older versions load unchanged', () => {
+  const old12 = { device: '192.168.1.50', pollMs: 500, greenAt: -18, yellowAt: -9, guardMode: 'hold', minVac: -12, guardDelaySec: 3 };
+  const c = world().cfg(old12);
+  for (const k of Object.keys(old12)) eq(c[k], old12[k], k);
+  const old13 = Object.assign({}, old12, { guardMode: 'stop', liftMm: 15, miniStyle: 'dial', miniSize: 180, pinned: false });
+  const d = world().cfg(old13);
+  for (const k of Object.keys(old13)) eq(d[k], old13[k], k);
+});
+test('bad settings are replaced by defaults, not passed through', () => {
+  const c = world().cfg({ guardMode: 'explode', pollMs: 1, liftMm: 9999, miniStyle: 'x', raiseTo: 'moon', greenAt: 'abc' });
+  eq(c.guardMode, 'warn'); eq(c.pollMs, 250); eq(c.liftMm, 200); eq(c.miniStyle, 'number'); eq(c.raiseTo, 'safez'); eq(c.greenAt, -15);
+});
+test('good vacuum during a job: nothing is sent', () => {
+  for (const m of ['warn', 'hold', 'park', 'stop']) { const w = world(); w.cfg(Object.assign({ guardMode: m }, BASE)); w.vacuum(-20, 5000); eq(w.sent, [], m); eq(w.notices.length, 0, m); }
+});
+test('warn mode: a notice, and no command to the machine', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'warn' }, BASE)); w.vacuum(-3, 4000);
+  eq(w.sent, []); eq(w.notices.length, 1); ok(/not been paused/.test(w.notices[0].msg));
+});
+test('hold mode: one feed hold, with the reason, and never repeated', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'hold' }, BASE)); w.vacuum(-3, 8000);
+  eq(w.sent, ['!']); eq(w.notices.length, 1); ok(/spindle is still turning/.test(w.notices[0].msg));
+});
+test('a short dip shorter than the delay does nothing', () => {
+  const w = world(); w.cfg({ guardMode: 'hold', minVac: -10, guardDelaySec: 3 }); w.vacuum(-3, 1500); w.vacuum(-20, 1000); w.vacuum(-3, 1500);
+  eq(w.sent, []); eq(w.notices.length, 0);
+});
+test('no job running: nothing is sent in any mode', () => {
+  for (const job of ['idle', 'paused', '']) for (const m of ['warn', 'hold', 'park', 'stop']) {
+    const w = world(); w.state.jobStatus = job; w.cfg(Object.assign({ guardMode: m }, BASE)); w.vacuum(-1, 6000); eq(w.sent, [], m + '/' + job); eq(w.notices.length, 0, m + '/' + job);
+  }
+});
+test('mode off: nothing is sent', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'off' }, BASE)); w.vacuum(-1, 6000); eq(w.sent, []); eq(w.notices.length, 0);
+});
+test('mini gauge unpinned: the check is off in every mode', () => {
+  for (const m of ['warn', 'hold', 'park', 'stop']) {
+    const w = world(); w.cfg(Object.assign({ guardMode: m, pinned: false }, BASE)); w.vacuum(-1, 6000);
+    eq(w.sent, [], m); eq(w.notices.length, 0, m); eq(w.run('onRequest({action:"status"}).guard.active'), false, m);
+  }
+});
+test('ncSender without the floating panel: the check follows the setting', () => {
+  const w = world({ panel: false }); w.cfg(Object.assign({ guardMode: 'hold', pinned: false }, BASE)); w.vacuum(-3, 4000); eq(w.sent, ['!']);
+});
+test('gauge offline is reported and never holds or stops the job', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'stop' }, BASE));
+  for (let t = 0; t <= 20000; t += 250) w.run('VG.inHg=-1; VG.lastOkAt=' + 1e9 + '; vgGuard(' + (1e9 + 4000 + t) + ')');
+  eq(w.sent, []); eq(w.notices.length, 1); eq(w.notices[0].title, 'Vacuum gauge offline');
+});
+test('park mode: sends the safety-door command once, not when already holding', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'park' }, BASE)); w.vacuum(-3, 6000); eq(w.sent, ['\x84']);
+  const h = world(); h.state.machineStatus = 'Hold:0'; h.cfg(Object.assign({ guardMode: 'park' }, BASE)); h.vacuum(-3, 6000); eq(h.sent, []);
+});
+test('stop mode: stop, then spindle off, then raise Z to Safe Z', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'stop' }, BASE)); w.run('vgSafeZStep(1e9)'); w.vacuum(-3, 3000);
+  eq(w.sent, ['STOPJOB'], 'only the stop while the machine is still moving');
+  w.finishStop();
+  eq(w.sent, ['STOPJOB', 'M5', '$J=G53 G21 G90 Z-5 F1500']); eq(w.stops, 1);
+});
+test('stop mode: Z is never moved down', () => {
+  const w = world(); w.state.mpos.z = -2; w.cfg(Object.assign({ guardMode: 'stop' }, BASE)); w.run('vgSafeZStep(1e9)'); w.vacuum(-3, 3000); w.finishStop();
+  eq(w.sent, ['STOPJOB', 'M5']);
+});
+test('stop mode: Safe Z unreadable falls back to the fixed distance, below the top', () => {
+  const w = world(); w.safeZ = { ok: false, status: 500, body: '' }; w.cfg(Object.assign({ guardMode: 'stop', liftMm: 15 }, BASE)); w.run('vgSafeZStep(1e9)'); w.vacuum(-3, 3000); w.finishStop();
+  eq(w.sent, ['STOPJOB', 'M5', '$J=G53 G21 G90 Z-25 F1500']);
+  const top = world(); top.safeZ = { ok: false, status: 500, body: '' }; top.state.mpos.z = -6; top.cfg(Object.assign({ guardMode: 'stop', liftMm: 50 }, BASE)); top.run('vgSafeZStep(1e9)'); top.vacuum(-3, 3000); top.finishStop();
+  eq(top.sent, ['STOPJOB', 'M5', '$J=G53 G21 G90 Z-1 F1500'], 'clamped 1 mm below the top');
+});
+test('stop mode with "Fixed distance": uses the distance even when Safe Z is known', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'stop', raiseTo: 'distance', liftMm: 10 }, BASE)); w.run('vgSafeZStep(1e9)'); w.vacuum(-3, 3000); w.finishStop();
+  eq(w.sent, ['STOPJOB', 'M5', '$J=G53 G21 G90 Z-30 F1500']);
+});
+test('the plugin never starts the spindle or a job', () => {
+  const all = [];
+  for (const m of ['warn', 'hold', 'park', 'stop']) { const w = world(); w.cfg(Object.assign({ guardMode: m }, BASE)); w.run('vgSafeZStep(1e9)'); w.vacuum(-3, 3000); w.finishStop(); all.push(...w.sent); }
+  ok(!all.some((c) => /M3|M4|\$H|~|cycle/i.test(c)), 'sent: ' + JSON.stringify(all));
+});
+test('status reply has the fields the pages need', () => {
+  const w = world(); w.cfg({}); const r = w.run('onRequest({action:"status", port: 8123})');
+  for (const k of ['ok', 'cfg', 'guard', 'diag']) ok(k in r, 'missing ' + k);
+  eq(w.run('VG.port'), 8123, 'port learned from the page');
+});
+
+console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + (passed + failed) + ' tests');
+process.exit(failed ? 1 : 0);
