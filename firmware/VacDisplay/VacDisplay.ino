@@ -9,6 +9,8 @@
  *   Tap the screen to change the view: Dial, Number, Bar, Colour block.
  *   Every view fills the whole screen. The choice is remembered.
  *
+ *   The battery level is shown small in the top right corner of every page.
+ *
  *   When the vacuum is off the screen shows a clock, with the temperature
  *   and humidity if a sensor is fitted. The gauge comes back as soon as the
  *   vacuum rises.
@@ -42,7 +44,7 @@
 #include <esp_partition.h>
 #include <time.h>
 
-#define FW_VERSION "1.7"
+#define FW_VERSION "1.8"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
@@ -461,6 +463,42 @@ String numberText(Zone z) {
 
 // Shared pieces. Every screen fills the whole 320 x 240 display.
 
+// ---------- battery ----------
+
+int batteryLevel = -1;             // 0..100, or -1 when the board has no battery
+bool batteryCharging = false;
+unsigned long batteryNextMs = 0;
+
+// Reads the battery every 5 seconds.
+void batteryStep() {
+  unsigned long now = millis();
+  if ((long)(now - batteryNextMs) < 0) return;
+  batteryNextMs = now + 5000;
+  int level = M5.Power.getBatteryLevel();
+  batteryLevel = (level >= 0 && level <= 100) ? level : -1;
+  batteryCharging = batteryLevel >= 0 && M5.Power.isCharging();
+}
+
+// Where text in the top right corner must end, so it stays clear of the battery.
+int topRightEdge() { return batteryLevel >= 0 ? W - 68 : W - 6; }
+
+// Small battery with its percentage, in the top right corner of every page.
+// Red when it is nearly empty; a "+" when it is charging.
+void drawBattery(uint16_t color, uint16_t bg) {
+  if (batteryLevel < 0) return;
+  const int bw = 22, bh = 11, x = W - 6 - bw - 2, y = 7;
+  uint16_t fill = batteryLevel <= 15 && !batteryCharging ? rgb(229, 72, 77) : color;
+  canvas.drawRoundRect(x, y, bw, bh, 2, color);
+  canvas.fillRect(x + bw, y + 3, 2, bh - 6, color);                       // the tip
+  int inner = (bw - 4) * batteryLevel / 100;
+  if (inner < 2 && batteryLevel > 0) inner = 2;
+  canvas.fillRect(x + 2, y + 2, inner, bh - 4, fill);
+  canvas.setFont(&fonts::Font2);
+  canvas.setTextDatum(middle_right);
+  canvas.setTextColor(color);
+  canvas.drawString(String(batteryCharging ? "+" : "") + String(batteryLevel) + "%", x - 4, y + bh / 2 + 1);
+}
+
 void drawStatus(Zone z, uint16_t fg) {
   canvas.fillCircle(18, 20, 8, zoneColor(z));
   canvas.setFont(&fonts::FreeSansBold12pt7b);
@@ -521,9 +559,9 @@ void drawDial(Zone z) {
   if (z == Z_OFF && lastError.length()) {
     canvas.setFont(&fonts::Font2);
     canvas.setTextDatum(middle_right);
-    canvas.drawString(lastError, 314, 13);
+    canvas.drawString(lastError, topRightEdge(), 13);
   } else {
-    drawClimate(314, 13, muted);
+    drawClimate(topRightEdge(), 13, muted);
   }
 }
 
@@ -532,7 +570,7 @@ void drawNumber(Zone z) {
   uint16_t bg = rgb(18, 26, 34), fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
   canvas.fillScreen(bg);
   drawStatus(z, fg);
-  drawClimate(314, 13, muted);
+  if (batteryLevel >= 0) drawClimate(W - 6, 36, muted); else drawClimate(W - 6, 13, muted);
   canvas.setFont(&fonts::Font8);
   canvas.setTextDatum(middle_center);
   canvas.setTextColor(fg);
@@ -546,7 +584,7 @@ void drawBar(Zone z) {
   uint16_t bg = rgb(18, 26, 34), fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
   canvas.fillScreen(bg);
   drawStatus(z, fg);
-  drawClimate(314, 13, muted);
+  if (batteryLevel >= 0) drawClimate(W - 6, 36, muted); else drawClimate(W - 6, 13, muted);
   canvas.setFont(&fonts::Font8);
   canvas.setTextDatum(middle_center);
   canvas.setTextColor(fg);
@@ -609,9 +647,9 @@ void drawClock(Zone z) {
   // and date move up a little to sit in the middle.
   float ct, ch;
   bool climate = climateNow(ct, ch);
-  int yClimate = up ? 62 : 30;
-  int yTime    = up ? (climate ? 150 : 110) : (climate ? 104 : 76);
-  int yDate    = up ? (climate ? 214 : 176) : (climate ? 166 : 140);
+  int yClimate = up ? 62 : 40;
+  int yTime    = up ? (climate ? 150 : 110) : (climate ? 110 : 80);
+  int yDate    = up ? (climate ? 214 : 176) : (climate ? 170 : 144);
   drawClimateAt(W / 2, yClimate, fg, &fonts::FreeSansBold18pt7b, true);
 
   String t = clockText();
@@ -749,6 +787,10 @@ void draw() {
     case 3:  drawBlock(z);  break;
     default: drawDial(z);   break;
   }
+  // The battery goes on every page. On the colour block it takes that page's text colour.
+  bool block = !clockMode() && screenStyle == 3;
+  uint16_t ink = block ? ((z == Z_GREEN || z == Z_YELLOW) ? rgb(11, 20, 16) : rgb(255, 255, 255)) : rgb(154, 167, 179);
+  drawBattery(ink, block ? zoneColor(z) : rgb(18, 26, 34));
   canvas.pushSprite(0, 0);
 }
 
@@ -939,6 +981,7 @@ void loop() {
     lastPollMs = now;
     pollGauge();
     climateStep();
+    batteryStep();
     draw();
     lastDrawMs = millis();
   }

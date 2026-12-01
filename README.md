@@ -65,7 +65,7 @@ Full steps with pictures: [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.
 
 ## Optional shop display
 
-An M5Stack CoreS3 Lite can show the vacuum on its own screen, anywhere in the shop. It reads the gauge over WiFi and does not need ncSender running. Tap the screen to switch between four full-screen views: Dial, Number, Bar and Colour block. When the vacuum is off it shows a clock, with the temperature and humidity if a sensor is fitted.
+An M5Stack CoreS3 Lite can show the vacuum on its own screen, anywhere in the shop. It reads the gauge over WiFi and does not need ncSender running. Tap the screen to switch between four full-screen views: Dial, Number, Bar and Colour block. When the vacuum is off it shows a clock, with the temperature and humidity if a sensor is fitted. The battery level is shown small in the top right corner.
 
 Put the firmware on it with the [web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/): choose **Shop Display**, type your WiFi and the gauge's address, and flash. With Arduino instead: open [`firmware/VacDisplay/VacDisplay.ino`](firmware/VacDisplay/VacDisplay.ino), install the **M5Unified** library, type your WiFi details and the gauge's IP address at the top, select board **M5CoreS3**, and upload.
 

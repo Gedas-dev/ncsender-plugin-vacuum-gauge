@@ -255,7 +255,7 @@
       "id": "display-cores3",
       "kind": "display",
       "name": "Shop Display: M5Stack CoreS3 Lite",
-      "version": "1.7",
+      "version": "1.8",
       "description": "Small touch screen that shows the vacuum anywhere in the shop, and a clock when the pump is off. Also for the CoreS3 and CoreS3 SE.",
       "device": "M5Stack CoreS3 Lite",
       "builds": {
@@ -263,19 +263,19 @@
           "settingsAddress": 6356992,
           "parts": [
             {
-              "path": "firmware/vacdisplay-1.7/ESP32-S3/bootloader.bin",
+              "path": "firmware/vacdisplay-1.8/ESP32-S3/bootloader.bin",
               "address": 0
             },
             {
-              "path": "firmware/vacdisplay-1.7/ESP32-S3/partitions.bin",
+              "path": "firmware/vacdisplay-1.8/ESP32-S3/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacdisplay-1.7/ESP32-S3/boot_app0.bin",
+              "path": "firmware/vacdisplay-1.8/ESP32-S3/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacdisplay-1.7/ESP32-S3/app.bin",
+              "path": "firmware/vacdisplay-1.8/ESP32-S3/app.bin",
               "address": 65536
             }
           ]
