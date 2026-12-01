@@ -9,6 +9,10 @@
  *   Tap the screen to change the view: Dial, Number, Bar, Colour block.
  *   Every view fills the whole screen. The choice is remembered.
  *
+ *   When the vacuum is off the screen shows a clock, with the temperature
+ *   and humidity if a sensor is fitted. The gauge comes back as soon as the
+ *   vacuum rises.
+ *
  *   The picture follows the way you hold or mount the display: it turns by
  *   itself when the board has a tilt sensor (CoreS3, CoreS3 Lite). On any
  *   board, hold a finger on the screen for 2 seconds to turn it a quarter.
@@ -36,8 +40,9 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <esp_partition.h>
+#include <time.h>
 
-#define FW_VERSION "1.4"
+#define FW_VERSION "1.5"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
@@ -61,6 +66,15 @@ const int   NCSENDER_PORT = 8090;
 
 const int   BRIGHTNESS    = 170;   // 0-255
 const bool  FAHRENHEIT    = false; // temperature in Fahrenheit instead of Celsius
+
+// Clock. The vacuum counts as "off" when it is weaker than PUMP_OFF_AT for
+// CLOCK_AFTER_SEC seconds.
+const float PUMP_OFF_AT     = -2.0;   // inHg
+const int   CLOCK_AFTER_SEC = 10;
+const bool  CLOCK_24H       = true;
+// Time zone. This one is the United Kingdom, with summer time.
+// Others: https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv
+const char* TIME_ZONE       = "GMT0BST,M3.5.0/1,M10.5.0";
 // ------------------------------------------------------
 
 int W = 320, H = 240;            // size of the picture; swapped when the screen stands upright
@@ -78,7 +92,8 @@ unsigned long lastOkMs = 0, lastPollMs = 0, lastLevelsMs = 0, lastDrawMs = 0;
 String lastError = "Connecting to WiFi";
 
 // Settings in use: from the lines above, or saved by the web flasher.
-String wifiSsid, wifiPass, gaugeHost, ncHost;
+String wifiSsid, wifiPass, gaugeHost, ncHost, timeZone;
+unsigned long pumpOffSince = 0;    // when the vacuum went off; 0 = it is on
 bool useFahrenheit = false;
 // Temperature and humidity sent by the gauge, when it has a sensor.
 bool gaugeClimate = false;
@@ -179,6 +194,8 @@ void pollGauge() {
         inHg = v;
         haveReading = true;
         lastOkMs = millis();
+        if (v > PUMP_OFF_AT) { if (pumpOffSince == 0) pumpOffSince = millis() ? millis() : 1; }
+        else pumpOffSince = 0;
         lastError = "";
         ok = true;
       } else {
@@ -219,6 +236,12 @@ void pollLevels() {
 // ---------- drawing ----------
 
 bool fresh() { return haveReading && millis() - lastOkMs <= STALE_MS; }
+
+// The clock shows when there is no reading, or the vacuum has been off a while.
+bool clockMode() {
+  if (!fresh()) return true;
+  return pumpOffSince != 0 && millis() - pumpOffSince >= (unsigned long)CLOCK_AFTER_SEC * 1000UL;
+}
 
 // The sensor plugs into the red Port A (the external I2C port).
 bool climateWrite(uint8_t addr, const uint8_t* data, size_t n) {
@@ -341,19 +364,26 @@ String tempText(float tempC) {
 
 // Draws "21.5 C  45%" (with a degree ring) ending at xRight. Nothing when
 // there is no reading.
-void drawClimate(int xRight, int y, uint16_t color) {
+// centred = false: the text ends at x. centred = true: x is its middle.
+void drawClimateAt(int x, int y, uint16_t color, const lgfx::IFont* font, bool centred) {
   float t, h;
   if (!climateNow(t, h)) return;
   String temp = tempText(t);
   String rest = String(useFahrenheit ? "F" : "C") + "  " + String(h, 0) + "%";
-  canvas.setFont(&fonts::FreeSans9pt7b);
+  canvas.setFont(font);
   canvas.setTextColor(color);
   canvas.setTextDatum(middle_left);
+  int ring = canvas.fontHeight() / 9;                        // size of the degree sign
+  int gap = ring * 2 + 4;
   int wRest = canvas.textWidth(rest), wTemp = canvas.textWidth(temp);
-  int x = xRight - wRest - 8 - wTemp;
-  canvas.drawString(temp, x, y);
-  canvas.drawCircle(x + wTemp + 4, y - 5, 2, color);        // degree sign
-  canvas.drawString(rest, x + wTemp + 8, y);
+  int total = wTemp + gap + wRest;
+  int x0 = centred ? x - total / 2 : x - total;
+  canvas.drawString(temp, x0, y);
+  for (int i = 0; i < (ring > 2 ? 2 : 1); i++) canvas.drawCircle(x0 + wTemp + ring + 2, y - canvas.fontHeight() / 4, ring - i, color);
+  canvas.drawString(rest, x0 + wTemp + gap, y);
+}
+void drawClimate(int xRight, int y, uint16_t color) {
+  drawClimateAt(xRight, y, color, &fonts::FreeSans9pt7b, false);
 }
 
 float fracOf(float v) {
@@ -491,6 +521,54 @@ void drawBlock(Zone z) {
   if (z != Z_OFF) drawClimate(314, 226, fg);
 }
 
+// ---------- clock, shown while the vacuum is off ----------
+
+String clockText() {
+  struct tm t;
+  if (!getLocalTime(&t, 5)) return "--:--";
+  char buf[12];
+  if (CLOCK_24H) strftime(buf, sizeof(buf), "%H:%M", &t);
+  else { strftime(buf, sizeof(buf), "%I:%M", &t); if (buf[0] == '0') memmove(buf, buf + 1, strlen(buf)); }
+  return String(buf);
+}
+
+String dateText() {
+  struct tm t;
+  if (!getLocalTime(&t, 5)) return WiFi.status() == WL_CONNECTED ? "Getting the time..." : "No WiFi";
+  char buf[40];
+  strftime(buf, sizeof(buf), "%A %e %B", &t);
+  return String(buf);
+}
+
+// One page for both shapes: the positions come from the screen's height.
+void drawClock(Zone z) {
+  uint16_t bg = rgb(18, 26, 34), fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  bool up = portrait();
+  canvas.fillScreen(bg);
+
+  String t = clockText();
+  canvas.setTextDatum(middle_center);
+  canvas.setTextColor(fg);
+  canvas.setFont(&fonts::Font8);
+  if (canvas.textWidth(t) > W - 12) canvas.setFont(&fonts::Font7);
+  canvas.drawString(t, W / 2, up ? 96 : 66);
+
+  canvas.setFont(up ? &fonts::FreeSansBold9pt7b : &fonts::FreeSansBold12pt7b);
+  canvas.setTextColor(muted);
+  canvas.drawString(dateText(), W / 2, up ? 160 : 128);
+
+  drawClimateAt(W / 2, up ? 222 : 172, fg, &fonts::FreeSansBold18pt7b, true);
+
+  // Small vacuum line at the bottom
+  canvas.fillCircle(14, H - 16, 6, zoneColor(z));
+  canvas.setFont(&fonts::Font2);
+  canvas.setTextDatum(middle_left);
+  canvas.setTextColor(muted);
+  String line = z == Z_OFF ? String("Gauge: ") + (lastError.length() ? lastError : String("no signal"))
+                           : String("Vacuum off   ") + numberText(z) + " inHg";
+  canvas.drawString(line, 28, H - 15);
+}
+
 // ---------- the same four views for an upright screen (240 x 320) ----------
 
 // The large number, in the biggest font that fits the width.
@@ -592,7 +670,8 @@ void drawBlockUpright(Zone z) {
 
 void draw() {
   Zone z = zoneNow();
-  if (portrait()) switch (screenStyle) {
+  if (clockMode()) drawClock(z);
+  else if (portrait()) switch (screenStyle) {
     case 1:  drawNumberUpright(z); break;
     case 2:  drawBarUpright(z);    break;
     case 3:  drawBlockUpright(z);  break;
@@ -722,6 +801,7 @@ void importFlashedSettings() {
   prefs.putString("pass", texts[1]);
   prefs.putString("gauge", texts[2]);
   prefs.putString("ncsender", texts[3]);
+  prefs.putString("tz", texts[4]);
   prefs.putBool("fahrenheit", texts[5].indexOf('F') >= 0);
   prefs.putUInt("cfgid", id);
   prefs.putBool("cfgset", true);
@@ -751,6 +831,8 @@ void setup() {
   if (gaugeHost.length() == 0) gaugeHost = GAUGE_HOST;
   ncHost    = NCSENDER_HOST[0] ? String(NCSENDER_HOST) : prefs.getString("ncsender", "");
   useFahrenheit = FAHRENHEIT || (!typedIn && prefs.getBool("fahrenheit", false));
+  timeZone  = typedIn ? String(TIME_ZONE) : prefs.getString("tz", "");
+  if (timeZone.length() == 0) timeZone = TIME_ZONE;
 
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("vac-display");
@@ -766,6 +848,7 @@ void setup() {
     while (WiFi.status() != WL_CONNECTED && millis() - start < 20000) delay(200);
   }
   MDNS.begin("vac-display");
+  configTzTime(timeZone.c_str(), "pool.ntp.org", "time.nist.gov");
   if (WiFi.status() == WL_CONNECTED) lastError = "Looking for the gauge";
 }
 
@@ -779,7 +862,7 @@ void loop() {
     heldTilt = tiltNow();
     applyRotation(rotation + 1, true);
     draw();
-  } else if (touch.wasClicked()) {
+  } else if (touch.wasClicked() && !clockMode()) {
     screenStyle = (screenStyle + 1) % SCREEN_COUNT;
     prefs.putInt("style", screenStyle);
     draw();
