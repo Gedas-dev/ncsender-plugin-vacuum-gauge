@@ -40,6 +40,8 @@ var VG = {
   displays: 0,       // shop displays reading the gauge right now (the gauge counts them)
   displaysAt: 0,
   displaysKnown: false,   // false: the gauge firmware is too old to count displays
+  // "Vacuum jobs only": armed = this job has had holding vacuum.
+  auto: { startAt: 0, armed: false, noticed: false },
   gaugeFw: null,
   // ncSender's own Safe Z setting (mm, machine coordinates), read from its API.
   safeZ: { value: null, at: 0, askedAt: 0, busy: false, error: null },
@@ -85,9 +87,11 @@ function buildInitialConfig(raw) {
     miniSize: Math.round(vgNum(raw.miniSize, 230, VG_PANEL_MIN_W, VG_PANEL_W)),
     pinned: raw.pinned !== false,
     // When the check runs: 'pinned' (only while the mini gauge is pinned, the
-    // default), 'display' (also while a shop display is switched on) or
-    // 'always'. Version 1.6.0 saved the middle one as displayCheck: true.
-    checkWhen: raw.checkWhen === 'always' || raw.checkWhen === 'display' || raw.checkWhen === 'pinned'
+    // default), 'display' (also while a shop display is switched on), 'always',
+    // or 'auto' (only jobs that have holding vacuum; a job started with the
+    // pump off is a clamp job and runs unchecked).
+    // Version 1.6.0 saved 'display' as displayCheck: true.
+    checkWhen: raw.checkWhen === 'always' || raw.checkWhen === 'display' || raw.checkWhen === 'pinned' || raw.checkWhen === 'auto'
       ? raw.checkWhen : (raw.displayCheck === true ? 'display' : 'pinned')
   };
   cfg.displayCheck = cfg.checkWhen === 'display';
@@ -231,6 +235,7 @@ function vgFmt(v) {
 // this script cannot see it, so there the check follows the setting alone.
 // With "displayCheck" on, a shop display that is switched on counts like a
 // pinned gauge: the gauge reports how many displays are reading it.
+var VG_AUTO_GRACE_MS = 6000;       // time for the pump to pull down after the job starts, before the notice
 var VG_DISPLAY_KEEP_MS = 30000;   // a display seen this recently still counts (covers a short WiFi gap)
 function vgDisplaysOn(now) {
   return VG.displays > 0 && VG.displaysAt > 0 && now - VG.displaysAt <= VG_DISPLAY_KEEP_MS ? VG.displays : 0;
@@ -238,6 +243,7 @@ function vgDisplaysOn(now) {
 function vgGuardOn() {
   var cfg = VG.cfg;
   if (!cfg || cfg.guardMode === 'off') return false;
+  if (cfg.checkWhen === 'auto') return true;        // decided per job, in vgGuard
   if (!pluginContext.overlay || cfg.pinned) return true;
   if (cfg.checkWhen === 'always') return true;
   return cfg.checkWhen === 'display' && vgDisplaysOn(Date.now()) > 0;
@@ -255,14 +261,41 @@ function vgGuard(now) {
     // A paused job keeps the episode, so resuming into weak vacuum acts again
     // only after the vacuum has recovered once or the delay has run anew.
     VG.weakSince = 0;
-    if (job !== 'paused') { VG.actedThisEpisode = false; VG.offlineNoticed = false; }
+    if (job !== 'paused') { VG.actedThisEpisode = false; VG.offlineNoticed = false; VG.auto.startAt = 0; VG.auto.armed = false; VG.auto.noticed = false; }
     VG.prevJob = job;
     return;
   }
+  var jobStarted = VG.prevJob !== 'running' && VG.prevJob !== 'paused';
   if (VG.prevJob === 'paused') VG.actedThisEpisode = false;
   VG.prevJob = job;
 
   var fresh = VG.lastOkAt > 0 && now - VG.lastOkAt <= VG_STALE_MS;
+
+  // "Vacuum jobs only": a job is checked once it has had holding
+  // vacuum. A job that starts with the pump off is taken as a clamp job: it
+  // runs unchecked, and the user is told once. Switching the pump on later
+  // arms the check for the rest of the job.
+  if (cfg.checkWhen === 'auto') {
+    var au = VG.auto;
+    if (jobStarted || !au.startAt) { au.startAt = now; au.armed = false; au.noticed = false; }
+    if (!au.armed) {
+      if (fresh && VG.inHg <= cfg.minVac) {
+        au.armed = true;
+      } else {
+        VG.weakSince = 0;
+        if (!au.noticed && now - au.startAt >= VG_AUTO_GRACE_MS) {
+          au.noticed = true;
+          pluginContext.showNotice('Vacuum check is off for this job',
+            fresh
+              ? 'The vacuum was off when the job started, so this job runs without the vacuum check. If the work is held by vacuum, stop and switch the pump on.'
+              : 'There is no reading from the vacuum gauge, so this job runs without the vacuum check.',
+            fresh ? { 'Reading': vgFmt(VG.inHg), 'Minimum': vgFmt(cfg.minVac) } : { 'Gauge': cfg.device, 'Problem': VG.lastError || 'No reply' });
+        }
+        return;
+      }
+    }
+  }
+
   if (!fresh) {
     // A lost WiFi link is not lost vacuum: say so, never hold for it.
     VG.weakSince = 0;
@@ -553,6 +586,7 @@ function onRequest(payload) {
       active: vgGuardOn(),
       displays: vgDisplaysOn(now),
       displaysKnown: VG.displaysKnown,
+      autoArmed: VG.cfg && VG.cfg.checkWhen === 'auto' && VG.auto.startAt ? VG.auto.armed : null,
       gaugeFw: VG.gaugeFw,
       weak: VG.weakSince > 0,
       lastAction: VG.lastAction,

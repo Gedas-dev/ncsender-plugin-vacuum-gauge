@@ -56,6 +56,7 @@ test('settings saved by older versions load unchanged', () => {
   eq(d.checkWhen, 'pinned', 'new option stays off for old settings');
   eq(world().cfg(Object.assign({}, old13, { displayCheck: true })).checkWhen, 'display', '1.6.0 setting carries over');
   eq(world().cfg({ checkWhen: 'nonsense' }).checkWhen, 'pinned', 'bad value falls back');
+  for (const v of ['pinned', 'display', 'always', 'auto']) eq(world().cfg({ checkWhen: v }).checkWhen, v, v + ' is kept');
 });
 test('bad settings are replaced by defaults, not passed through', () => {
   const c = world().cfg({ guardMode: 'explode', pollMs: 1, liftMm: 9999, miniStyle: 'x', raiseTo: 'moon', greenAt: 'abc' });
@@ -121,6 +122,47 @@ test('"Always": the check acts while unpinned, with no display and an old gauge'
   eq(w.sent, ['\x84']); eq(w.run('onRequest({action:"status"}).guard.active'), true);
   const off = world(); off.cfg(Object.assign({ guardMode: 'off', pinned: false, checkWhen: 'always' }, BASE)); off.vacuum(-1, 6000); eq(off.sent, [], 'mode off still wins');
   const idle = world(); idle.state.jobStatus = 'idle'; idle.cfg(Object.assign({ guardMode: 'stop', pinned: false, checkWhen: 'always' }, BASE)); idle.vacuum(-1, 6000); eq(idle.sent, [], 'nothing without a running job');
+});
+// "Vacuum jobs only"
+const AUTO = Object.assign({ checkWhen: 'auto' }, BASE);
+test('auto: a job started with the pump off runs unchecked, with one notice', () => {
+  for (const m of ['hold', 'park', 'stop']) for (const pinned of [true, false]) {
+    const w = world(); w.cfg(Object.assign({ guardMode: m, pinned }, AUTO)); w.vacuum(-0.2, 60000);
+    eq(w.sent, [], m + ' sends nothing'); eq(w.notices.length, 1, m + ' one notice'); eq(w.notices[0].title, 'Vacuum check is off for this job');
+  }
+});
+test('auto: a job started with the vacuum on is checked', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'hold', pinned: false }, AUTO)); w.vacuum(-20, 5000); eq(w.sent, []); eq(w.notices.length, 0);
+  w.vacuum(-3, 4000); eq(w.sent, ['!']);
+  const s = world(); s.cfg(Object.assign({ guardMode: 'stop', pinned: false }, AUTO)); s.run('vgSafeZStep(1e9)'); s.vacuum(-20, 3000); s.vacuum(-3, 3000); s.finishStop();
+  eq(s.sent, ['STOPJOB', 'M5', '$J=G53 G21 G90 Z-5 F1500']);
+});
+test('auto: pump switched on a few seconds after the start arms the check, with no notice', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'hold' }, AUTO)); w.vacuum(-1, 3000); w.vacuum(-18, 5000); eq(w.notices.length, 0, 'no notice');
+  w.vacuum(-2, 4000); eq(w.sent, ['!']);
+});
+test('auto: pump switched on later in a clamp job arms the check from then on', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'hold' }, AUTO)); w.vacuum(-0.5, 20000); eq(w.sent, []); w.vacuum(-18, 5000); w.vacuum(-2, 4000); eq(w.sent, ['!']);
+});
+test('auto: each job decides again', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'hold' }, AUTO)); w.vacuum(-20, 3000);                 // job 1 with vacuum
+  w.state.jobStatus = 'idle'; w.vacuum(-0.2, 3000);                                                          // job ends, pump off
+  w.state.jobStatus = 'running'; w.vacuum(-0.2, 20000); eq(w.sent, [], 'job 2 is a clamp job');
+  eq(w.notices.length, 1);
+  w.state.jobStatus = 'idle'; w.vacuum(-0.2, 1000); w.state.jobStatus = 'running'; w.vacuum(-20, 3000); w.vacuum(-3, 4000); eq(w.sent, ['!'], 'job 3 with vacuum is checked');
+});
+test('auto: a pause does not forget that the job had vacuum', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'hold' }, AUTO)); w.vacuum(-20, 3000);
+  w.state.jobStatus = 'paused'; w.vacuum(-20, 2000); w.state.jobStatus = 'running'; w.vacuum(-3, 4000); eq(w.sent, ['!']);
+});
+test('auto: no gauge reading at the start means unchecked, and says so', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'stop' }, AUTO));
+  for (let t = 0; t <= 20000; t += 250) w.run('VG.inHg=-1; VG.lastOkAt=' + 1e9 + '; vgGuard(' + (1e9 + 9000 + t) + ')');
+  eq(w.sent, []); eq(w.notices.length, 1); ok(/no reading/.test(w.notices[0].msg));
+});
+test('auto: mode off and no job still do nothing', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'off' }, AUTO)); w.vacuum(-0.2, 20000); eq(w.sent, []); eq(w.notices.length, 0);
+  const i = world(); i.state.jobStatus = 'idle'; i.cfg(Object.assign({ guardMode: 'hold' }, AUTO)); i.vacuum(-0.2, 20000); eq(i.sent, []); eq(i.notices.length, 0);
 });
 test('an old gauge is reported as not counting displays', () => {
   const w = world();

@@ -1,10 +1,9 @@
 ## What's Changed
 
-- **"Check the vacuum: Always":** a new choice that checks every job, whether the mini gauge is pinned or not. Nothing else has to be updated for it
-- The setting from 1.6.0 is now called "Pinned or display on". If the gauge firmware is too old for it, the window says so and tells you what to update
-- Fix: the "If the vacuum drops" menu no longer cuts off its text
+- **Vacuum jobs only:** a new choice under "Check the vacuum". A job that starts with the vacuum on is checked. A job that starts with the pump off is taken as a clamp job and runs without the check, and you get one notice
+- If the pump is switched on during a job, the check starts from then on
 
-"Pinned or display on" needs gauge firmware 1.8 on the ATOM and the newest display firmware: https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/
+Nothing else has to be updated for this.
 
 ### 📦 Install
-Download `community.vacuum-gauge_v1.6.1.zip` below. In ncSender open Plugins → Install from a ZIP file. Do not unzip it.
+Download `community.vacuum-gauge_v1.6.2.zip` below. In ncSender open Plugins → Install from a ZIP file. Do not unzip it.

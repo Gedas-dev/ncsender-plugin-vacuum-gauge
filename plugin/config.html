@@ -93,6 +93,7 @@
           <option value="pinned">Only while pinned</option>
           <option value="display">Pinned or display on</option>
           <option value="always">Always</option>
+          <option value="auto">Vacuum jobs only</option>
         </select>
       </div>
       <div class="vg-note" id="vg-mode-note" style="margin-top:6px"></div>
@@ -172,7 +173,7 @@
       miniStyle: MINI_STYLES.indexOf(raw.miniStyle) >= 0 ? raw.miniStyle : null,
       miniSize: (function (n) { return isFinite(n) ? Math.min(320, Math.max(140, Math.round(n))) : DEFAULTS.miniSize; })(parseFloat(raw.miniSize)),
       pinned: raw.pinned !== false,
-      checkWhen: raw.checkWhen === 'always' || raw.checkWhen === 'display' || raw.checkWhen === 'pinned' ? raw.checkWhen : (raw.displayCheck === true ? 'display' : 'pinned'),
+      checkWhen: raw.checkWhen === 'always' || raw.checkWhen === 'display' || raw.checkWhen === 'pinned' || raw.checkWhen === 'auto' ? raw.checkWhen : (raw.displayCheck === true ? 'display' : 'pinned'),
       raiseTo: raw.raiseTo === 'distance' ? 'distance' : 'safez',
       liftMm: (function (n) { return isFinite(n) ? Math.min(200, Math.max(0, n)) : DEFAULTS.liftMm; })(parseFloat(raw.liftMm))
     };
@@ -518,9 +519,11 @@
     var when = svc.cfg.checkWhen || 'pinned';
     var unpinned = svc.panel && svc.cfg.pinned === false && m !== 'off';
     var byDisplay = unpinned && when === 'display' && displaysOn > 0;
-    var unpinnedOff = unpinned && when !== 'always' && !byDisplay;
+    var unpinnedOff = unpinned && when !== 'always' && when !== 'auto' && !byDisplay;
     var oldGauge = when === 'display' && svc.reading && svc.reading.ok && displaysKnown === false;
-    var note = unpinned && when === 'always'
+    var note = when === 'auto' && m !== 'off'
+      ? 'A job that starts with the vacuum on is checked. A job that starts with the pump off is taken as a clamp job and runs without the check; you get one notice. ' + (MODE_NOTES[m] || '')
+      : unpinned && when === 'always'
       ? 'The vacuum check is ON for every job, pinned or not. ' + (MODE_NOTES[m] || '')
       : byDisplay
       ? 'The mini gauge is not pinned, but a shop display is on, so the vacuum check is ON. ' + (MODE_NOTES[m] || '')
@@ -534,6 +537,7 @@
     $('vg-displays-row').style.display = svc.panel && m !== 'off' ? '' : 'none';
     var chosen = $('vg-displays').value;
     $('vg-displays-info').textContent = chosen === 'always' ? 'Every job is checked, pinned or not'
+      : chosen === 'auto' ? 'Pump on: checked. Pump off (clamps): not checked'
       : chosen === 'pinned' ? 'Unpin the mini gauge to cut without the check'
       : displaysKnown === false && svc.reading && svc.reading.ok ? 'Needs gauge firmware 1.8 on the ATOM' + (gaugeFw ? ' (it has ' + gaugeFw + ')' : '')
       : displaysOn > 0 ? 'Shop displays on now: ' + displaysOn
