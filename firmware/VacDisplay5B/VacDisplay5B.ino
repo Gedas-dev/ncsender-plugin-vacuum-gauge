@@ -41,7 +41,7 @@
 #include <esp_partition.h>
 #include "VacFont.h"   // smooth large text - keep this file in the same folder
 
-#define FW_VERSION "1.4"
+#define FW_VERSION "1.5"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
@@ -338,10 +338,10 @@ bool climateRead(uint8_t addr, uint8_t* out, size_t n) {
 //
 // Any of these on the I2C pins is found by itself:
 //   SHT40 / SHT41 / SHT45, SHT30 / SHT31 / SHT35 (M5Stack ENV III and ENV IV
-//   units use these), AHT20 / AHT10.
+//   units use these), AHT20 / AHT10, BME688 / BME680 (M5Stack ENV Pro unit).
 // Nothing connected is fine too: the reading is then simply not shown.
 
-enum ClimateKind { CLIMATE_NONE, CLIMATE_SHT4X, CLIMATE_SHT3X, CLIMATE_AHT };
+enum ClimateKind { CLIMATE_NONE, CLIMATE_SHT4X, CLIMATE_SHT3X, CLIMATE_AHT, CLIMATE_BME68X };
 ClimateKind climateKind = CLIMATE_NONE;
 uint8_t climateAddr = 0;
 float climateTempC = NAN, climateHumidity = NAN;
@@ -365,6 +365,60 @@ bool shtAsk(uint8_t addr, const uint8_t* cmd, size_t n, int waitMs, uint8_t* out
   return shtCrc(out) == out[2] && shtCrc(out + 3) == out[5];
 }
 
+// ----- BME688 / BME680 (M5Stack ENV Pro). Temperature and humidity only; the
+// gas heater stays off, so the chip does not warm itself. The numbers below
+// are the factory calibration values the chip stores, and the two formulas
+// are the ones from the Bosch data sheet.
+float bmeT1, bmeT2, bmeT3, bmeH1, bmeH2, bmeH3, bmeH4, bmeH5, bmeH6, bmeH7;
+
+bool bmeReadReg(uint8_t addr, uint8_t reg, uint8_t* out, size_t n) {
+  return climateWrite(addr, &reg, 1) && climateRead(addr, out, n);
+}
+bool bmeWriteReg(uint8_t addr, uint8_t reg, uint8_t value) {
+  uint8_t b[2] = { reg, value };
+  return climateWrite(addr, b, 2);
+}
+
+bool bmeBegin(uint8_t addr) {
+  uint8_t id = 0;
+  if (!bmeReadReg(addr, 0xD0, &id, 1) || id != 0x61) return false;
+  uint8_t c[37];                                   // 23 bytes from 0x8A, then 14 from 0xE1
+  if (!bmeReadReg(addr, 0x8A, c, 23) || !bmeReadReg(addr, 0xE1, c + 23, 14)) return false;
+  bmeT1 = (uint16_t)((c[32] << 8) | c[31]);
+  bmeT2 = (int16_t)((c[1] << 8) | c[0]);
+  bmeT3 = (int8_t)c[2];
+  bmeH1 = (uint16_t)((c[25] << 4) | (c[24] & 0x0F));
+  bmeH2 = (uint16_t)((c[23] << 4) | (c[24] >> 4));
+  bmeH3 = (int8_t)c[26];
+  bmeH4 = (int8_t)c[27];
+  bmeH5 = (int8_t)c[28];
+  bmeH6 = (uint8_t)c[29];
+  bmeH7 = (int8_t)c[30];
+  return bmeT1 != 0 && bmeH2 != 0;
+}
+
+bool bmeMeasure(uint8_t addr) {
+  if (!bmeWriteReg(addr, 0x71, 0x00)) return false;   // gas measurement off
+  if (!bmeWriteReg(addr, 0x72, 0x02)) return false;   // humidity, 2 samples
+  if (!bmeWriteReg(addr, 0x74, 0x45)) return false;   // temperature 2 samples, pressure 1, measure once
+  delay(40);
+  uint8_t d[10];                                      // 0x1D .. 0x26
+  if (!bmeReadReg(addr, 0x1D, d, 10) || !(d[0] & 0x80)) return false;
+  uint32_t rawT = ((uint32_t)d[5] << 12) | ((uint32_t)d[6] << 4) | (d[7] >> 4);
+  uint32_t rawH = ((uint32_t)d[8] << 8) | d[9];
+  float v1 = ((rawT / 16384.0f) - (bmeT1 / 1024.0f)) * bmeT2;
+  float v2 = ((rawT / 131072.0f) - (bmeT1 / 8192.0f));
+  v2 = v2 * v2 * (bmeT3 * 16.0f);
+  float t = (v1 + v2) / 5120.0f;
+  float h1 = rawH - (bmeH1 * 16.0f + (bmeH3 / 2.0f) * t);
+  float h2 = h1 * ((bmeH2 / 262144.0f) * (1.0f + (bmeH4 / 16384.0f) * t + (bmeH5 / 1048576.0f) * t * t));
+  float h = h2 + ((bmeH6 / 16384.0f) + (bmeH7 / 2097152.0f) * t) * h2 * h2;
+  if (t < -45 || t > 90) return false;
+  climateTempC = t;
+  climateHumidity = h;
+  return true;
+}
+
 bool climateDetect() {
   uint8_t b[6];
   static const uint8_t SHT4_SERIAL[1] = { 0x89 }, SHT3_MEASURE[2] = { 0x24, 0x00 };
@@ -372,6 +426,9 @@ bool climateDetect() {
   for (uint8_t addr = 0x44; addr <= 0x45; addr++) {
     if (shtAsk(addr, SHT4_SERIAL, 1, 10, b))  { climateKind = CLIMATE_SHT4X; climateAddr = addr; return true; }
     if (shtAsk(addr, SHT3_MEASURE, 2, 20, b)) { climateKind = CLIMATE_SHT3X; climateAddr = addr; return true; }
+  }
+  for (uint8_t addr = 0x77; addr >= 0x76; addr--) {
+    if (bmeBegin(addr)) { climateKind = CLIMATE_BME68X; climateAddr = addr; return true; }
   }
   if (climateWrite(0x38, AHT_INIT, 3)) {
     delay(20);
@@ -395,6 +452,8 @@ bool climateMeasure() {
     if (!shtAsk(climateAddr, CMD, 2, 20, b)) return false;
     climateTempC = -45.0f + 175.0f * ((b[0] << 8) | b[1]) / 65535.0f;
     climateHumidity = 100.0f * ((b[3] << 8) | b[4]) / 65535.0f;
+  } else if (climateKind == CLIMATE_BME68X) {
+    if (!bmeMeasure(climateAddr)) return false;
   } else if (climateKind == CLIMATE_AHT) {
     static const uint8_t CMD[3] = { 0xAC, 0x33, 0x00 };
     if (!climateWrite(climateAddr, CMD, 3)) return false;

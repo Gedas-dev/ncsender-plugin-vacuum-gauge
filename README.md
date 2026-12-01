@@ -79,7 +79,7 @@ The displays work lying, upright or upside down, with a layout for each. The Cor
 
 ### Temperature and humidity
 
-The displays can also show the workshop temperature and humidity. Add one small sensor: an M5Stack ENV III or ENV IV unit, or an SHT30, SHT40 or AHT20 board. It is found by itself; without one nothing extra is shown.
+The displays can also show the workshop temperature and humidity. Add one small sensor: an M5Stack ENV III, ENV IV or ENV Pro unit, or an SHT30, SHT40, AHT20 or BME688 board. It is found by itself; without one nothing extra is shown.
 
 - **On a display:** the red Port A on the CoreS3 Lite, or the I2C connector on the Waveshare screen.
 - **On the gauge:** the ATOM Lite's bottom pins G25 (SDA), G21 (SCL), G, and for power 5V for an M5Stack ENV unit or 3V3 for a bare sensor board. Every display then shows it, and so does the gauge's own web page.
