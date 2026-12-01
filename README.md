@@ -71,7 +71,11 @@ Put the firmware on it with the [web flasher](https://gedas-dev.github.io/ncsend
 
 A **Waveshare ESP32-S3-Touch-LCD-5B** (5 inch, 1024 x 600) works too: choose **Shop Display: Waveshare 5 inch (5B)** in the flasher. It shows the vacuum while the pump runs and a clock when it is off. Source: [`firmware/VacDisplay5B`](firmware/VacDisplay5B) (Arduino needs the **LovyanGFX** library and **Tools -> PSRAM -> Enabled**).
 
-![Preview drawing of the four display views](docs/shop-display-preview.png)
+![The four display views on the CoreS3 Lite, lying and upright](docs/shop-display-preview.png)
+
+### Any direction
+
+The displays work lying, upright or upside down, with a layout for each. The CoreS3 Lite turns the picture by itself when you turn it. On any display, hold a finger on the screen for 2 seconds to turn the picture a quarter turn.
 
 ### Temperature and humidity
 

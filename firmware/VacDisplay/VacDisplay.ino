@@ -9,6 +9,10 @@
  *   Tap the screen to change the view: Dial, Number, Bar, Colour block.
  *   Every view fills the whole screen. The choice is remembered.
  *
+ *   The picture follows the way you hold or mount the display: it turns by
+ *   itself when the board has a tilt sensor (CoreS3, CoreS3 Lite). On any
+ *   board, hold a finger on the screen for 2 seconds to turn it a quarter.
+ *
  * Temperature and humidity (optional): plug an M5Stack ENV III or ENV IV
  * unit (or an SHT30, SHT40 or AHT20 sensor) into the red Port A. Or plug the
  * sensor into the gauge instead: the display then shows the values the
@@ -33,7 +37,9 @@
 #include <Preferences.h>
 #include <esp_partition.h>
 
-#define FW_VERSION "1.3"
+#define FW_VERSION "1.4"
+
+enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
 // ---------------- settings you change ----------------
 // Leave the WiFi lines as they are when you use the web flasher.
@@ -57,7 +63,7 @@ const int   BRIGHTNESS    = 170;   // 0-255
 const bool  FAHRENHEIT    = false; // temperature in Fahrenheit instead of Celsius
 // ------------------------------------------------------
 
-const int W = 320, H = 240;
+int W = 320, H = 240;            // size of the picture; swapped when the screen stands upright
 const unsigned long POLL_MS = 500, STALE_MS = 3000, LEVELS_MS = 30000;
 
 M5Canvas canvas(&M5.Display);
@@ -80,7 +86,14 @@ float gaugeTempC = 0, gaugeHumidity = 0;
 const int SCREEN_COUNT = 4;
 int screenStyle = 0;               // 0 dial, 1 number, 2 bar, 3 colour block
 
-enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
+// Which way up the picture is: 0 normal, 1 a quarter turn clockwise,
+// 2 upside down, 3 a quarter turn the other way.
+int rotation = 0;
+int heldTilt = -1;                 // tilt at the last manual turn; -1 = follow the tilt sensor
+int tiltCandidate = -1;
+unsigned long tiltSince = 0, lastTiltMs = 0;
+bool portrait() { return H > W; }
+
 
 uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return canvas.color565(r, g, b); }
 
@@ -478,9 +491,114 @@ void drawBlock(Zone z) {
   if (z != Z_OFF) drawClimate(314, 226, fg);
 }
 
+// ---------- the same four views for an upright screen (240 x 320) ----------
+
+// The large number, in the biggest font that fits the width.
+void uprightNumber(Zone z, int y, uint16_t color) {
+  String text = numberText(z);
+  canvas.setTextDatum(middle_center);
+  canvas.setTextColor(color);
+  canvas.setFont(&fonts::Font8);
+  if (canvas.textWidth(text) > W - 12) canvas.setFont(&fonts::FreeSansBold24pt7b);
+  canvas.drawString(text, W / 2, y);
+}
+
+// The reason for "no signal", wrapped onto two lines when it is long.
+void uprightUnit(Zone z, int y, uint16_t color) {
+  canvas.setFont(&fonts::FreeSansBold9pt7b);
+  canvas.setTextDatum(middle_center);
+  canvas.setTextColor(color);
+  String text = z == Z_OFF && lastError.length() ? lastError : String("inHg");
+  if (canvas.textWidth(text) <= W - 12) { canvas.drawString(text, W / 2, y); return; }
+  int cut = text.lastIndexOf(' ', text.length() / 2 + 4);
+  if (cut < 0) cut = text.length() / 2;
+  canvas.drawString(text.substring(0, cut), W / 2, y - 10);
+  canvas.drawString(text.substring(cut + 1), W / 2, y + 10);
+}
+
+void drawDialUpright(Zone z) {
+  const int cx = W / 2, cy = 168, rOut = 114, rIn = 94;
+  uint16_t bg = rgb(18, 26, 34), fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  canvas.fillScreen(bg);
+  drawStatus(z, fg);
+
+  float aY = 180 + fracOf(YELLOW_AT) * 180, aG = 180 + fracOf(GREEN_AT) * 180;
+  canvas.fillArc(cx, cy, rIn, rOut, 180, aY, rgb(229, 72, 77));
+  canvas.fillArc(cx, cy, rIn, rOut, aY, aG, rgb(245, 184, 61));
+  canvas.fillArc(cx, cy, rIn, rOut, aG, 360, rgb(63, 185, 80));
+  canvas.setFont(&fonts::Font2);
+  canvas.setTextDatum(middle_center);
+  canvas.setTextColor(muted);
+  for (int v = 5; v <= 25; v += 5) {
+    float a = (180 + (v / 30.0) * 180) * DEG_TO_RAD;
+    canvas.drawLine(cx + cos(a) * (rIn - 4), cy + sin(a) * (rIn - 4), cx + cos(a) * (rIn - 11), cy + sin(a) * (rIn - 11), muted);
+    canvas.drawString(String(v), cx + cos(a) * (rIn - 24), cy + sin(a) * (rIn - 24));
+  }
+  float a = (180 + (z == Z_OFF ? 0 : fracOf(inHg)) * 180) * DEG_TO_RAD;
+  float tx = cx + cos(a) * 82, ty = cy + sin(a) * 82;
+  float px = -sin(a) * 6, py = cos(a) * 6;
+  canvas.fillTriangle(tx, ty, cx + px, cy + py, cx - px, cy - py, fg);
+  canvas.fillCircle(cx, cy, 10, fg);
+
+  canvas.setFont(&fonts::FreeSansBold24pt7b);
+  canvas.setTextDatum(middle_center);
+  canvas.setTextColor(fg);
+  canvas.drawString(numberText(z), W / 2, 222);
+  uprightUnit(z, 262, muted);
+  drawClimate(W - 8, 302, muted);
+}
+
+void drawNumberUpright(Zone z) {
+  uint16_t bg = rgb(18, 26, 34), fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  canvas.fillScreen(bg);
+  drawStatus(z, fg);
+  uprightNumber(z, 138, fg);
+  uprightUnit(z, 206, muted);
+  drawClimate(W - 8, 256, muted);
+  canvas.fillRoundRect(12, 288, W - 24, 16, 8, zoneColor(z));
+}
+
+void drawBarUpright(Zone z) {
+  uint16_t bg = rgb(18, 26, 34), fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  canvas.fillScreen(bg);
+  drawStatus(z, fg);
+  uprightNumber(z, 118, fg);
+  uprightUnit(z, 184, muted);
+
+  const int x0 = 12, bw = W - 24, y0 = 222, bh = 28;
+  int xY = x0 + fracOf(YELLOW_AT) * bw, xG = x0 + fracOf(GREEN_AT) * bw;
+  canvas.fillRoundRect(x0, y0, bw, bh, 8, rgb(63, 185, 80));
+  canvas.fillRect(x0 + 8, y0, xG - x0 - 8, bh, rgb(245, 184, 61));
+  canvas.fillRoundRect(x0, y0, xY - x0 + 8, bh, 8, rgb(229, 72, 77));
+  canvas.fillRect(xY, y0, xG - xY, bh, rgb(245, 184, 61));
+  int xm = x0 + (z == Z_OFF ? 0 : fracOf(inHg)) * bw;
+  canvas.fillRoundRect(xm - 5, y0 - 8, 10, bh + 16, 4, bg);
+  canvas.fillRoundRect(xm - 3, y0 - 6, 6, bh + 12, 3, fg);
+  drawClimate(W - 8, 296, muted);
+}
+
+void drawBlockUpright(Zone z) {
+  uint16_t bg = zoneColor(z);
+  uint16_t fg = (z == Z_GREEN || z == Z_YELLOW) ? rgb(11, 20, 16) : rgb(255, 255, 255);
+  canvas.fillScreen(bg);
+  canvas.setTextColor(fg);
+  canvas.setTextDatum(middle_center);
+  canvas.setFont(&fonts::FreeSansBold18pt7b);
+  canvas.drawString(zoneLabel(z), W / 2, 52);
+  uprightNumber(z, 150, fg);
+  uprightUnit(z, 232, fg);
+  if (z != Z_OFF) drawClimate(W - 8, 296, fg);
+}
+
 void draw() {
   Zone z = zoneNow();
-  switch (screenStyle) {
+  if (portrait()) switch (screenStyle) {
+    case 1:  drawNumberUpright(z); break;
+    case 2:  drawBarUpright(z);    break;
+    case 3:  drawBlockUpright(z);  break;
+    default: drawDialUpright(z);   break;
+  }
+  else switch (screenStyle) {
     case 1:  drawNumber(z); break;
     case 2:  drawBar(z);    break;
     case 3:  drawBlock(z);  break;
@@ -489,14 +607,64 @@ void draw() {
   canvas.pushSprite(0, 0);
 }
 
+// ---------- turning the picture ----------
+
+// Turns the picture and makes the drawing area fit the new shape.
+void applyRotation(int r, bool save) {
+  r &= 3;
+  rotation = r;
+  M5.Display.setRotation(r);
+  int w = M5.Display.width(), h = M5.Display.height();
+  if (w != W || h != H || canvas.getBuffer() == nullptr) {
+    canvas.deleteSprite();
+    W = w; H = h;
+    canvas.createSprite(W, H);
+  }
+  if (save) prefs.putInt("rot", r);
+}
+
+// Which way up the board is held, from the tilt sensor: 0..3 like "rotation",
+// or -1 when it lies flat (or has no sensor) and there is nothing to follow.
+// If the picture ends up upside down on your board, swap the two signs.
+const float TILT_UP_SIGN = 1.0f, TILT_SIDE_SIGN = 1.0f;
+int tiltNow() {
+  if (!M5.Imu.isEnabled()) return -1;
+  float ax, ay, az;
+  if (!M5.Imu.getAccel(&ax, &ay, &az)) return -1;
+  ax *= TILT_SIDE_SIGN; ay *= TILT_UP_SIGN;
+  if (fabsf(ax) < 0.55f && fabsf(ay) < 0.55f) return -1;           // lying flat
+  if (fabsf(fabsf(ax) - fabsf(ay)) < 0.25f) return -1;             // on a corner: wait
+  if (fabsf(ay) > fabsf(ax)) return ay > 0 ? 0 : 2;
+  return ax > 0 ? 1 : 3;
+}
+
+// Follows the tilt sensor. A new position must hold for 0.6 s. After a manual
+// turn the picture stays until the board is tilted to a different side.
+void followTilt(unsigned long now) {
+  if (now - lastTiltMs < 150) return;
+  lastTiltMs = now;
+  int t = tiltNow();
+  if (t < 0) { tiltCandidate = -1; return; }
+  if (heldTilt >= 0) {
+    if (t == heldTilt) return;
+    heldTilt = -1;
+  }
+  if (t == rotation) { tiltCandidate = -1; return; }
+  if (t != tiltCandidate) { tiltCandidate = t; tiltSince = now; return; }
+  if (now - tiltSince < 600) return;
+  tiltCandidate = -1;
+  applyRotation(t, true);
+  draw();
+}
+
 void message(const char* line1, const String& line2) {
   canvas.fillScreen(rgb(18, 26, 34));
   canvas.setTextColor(rgb(242, 245, 248));
   canvas.setTextDatum(middle_center);
   canvas.setFont(&fonts::FreeSansBold12pt7b);
-  canvas.drawString(line1, W / 2, 104);
+  canvas.drawString(line1, W / 2, H / 2 - 16);
   canvas.setFont(&fonts::FreeSans9pt7b);
-  canvas.drawString(line2, W / 2, 138);
+  canvas.drawString(line2, W / 2, H / 2 + 18);
   canvas.pushSprite(0, 0);
 }
 
@@ -564,13 +732,13 @@ void importFlashedSettings() {
 void setup() {
   auto cfg = M5.config();
   M5.begin(cfg);
-  M5.Display.setRotation(1);
   M5.Display.setBrightness(BRIGHTNESS);
+  M5.Touch.setHoldThresh(2000);      // a 2 second press turns the picture
   canvas.setPsram(true);
   canvas.setColorDepth(16);
-  canvas.createSprite(W, H);
 
   prefs.begin("vacdisplay", false);
+  applyRotation(prefs.getInt("rot", 0), false);
   screenStyle = prefs.getInt("style", 0);
   if (screenStyle < 0 || screenStyle >= SCREEN_COUNT) screenStyle = 0;
 
@@ -606,11 +774,17 @@ void loop() {
   unsigned long now = millis();
 
   auto touch = M5.Touch.getDetail();
-  if (touch.wasClicked()) {
+  if (touch.wasHold()) {
+    // Long press: a quarter turn. It stays until the board is tilted elsewhere.
+    heldTilt = tiltNow();
+    applyRotation(rotation + 1, true);
+    draw();
+  } else if (touch.wasClicked()) {
     screenStyle = (screenStyle + 1) % SCREEN_COUNT;
     prefs.putInt("style", screenStyle);
     draw();
   }
+  followTilt(now);
 
   if (now - lastPollMs >= POLL_MS) {
     lastPollMs = now;

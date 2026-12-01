@@ -7,6 +7,8 @@
  * It reads the gauge over WiFi, so it does not need ncSender to be running.
  *
  *   Tap the screen to change the gauge view: Dial, Number, Bar, Colour block.
+ *   Hold a finger on the screen for 2 seconds to turn the picture a quarter
+ *   turn, for a screen mounted upright or upside down. It is remembered.
  *
  * Temperature and humidity (optional): plug an SHT30, SHT40 or AHT20 sensor
  * (or an M5Stack ENV III / ENV IV unit) into the board's I2C connector
@@ -39,7 +41,7 @@
 #include <esp_partition.h>
 #include "VacFont.h"   // smooth large text - keep this file in the same folder
 
-#define FW_VERSION "1.2"
+#define FW_VERSION "1.3"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
@@ -73,7 +75,8 @@ const int   NCSENDER_PORT = 8090;
 
 // ---------- the board: screen, touch, backlight ----------
 
-const int W = 1024, H = 600;
+const int PANEL_W = 1024, PANEL_H = 600;
+int W = PANEL_W, H = PANEL_H;     // size of the picture; swapped when the screen stands upright
 const int I2C_PORT = 1, PIN_SDA = 8, PIN_SCL = 9, PIN_TOUCH_INT = 4;
 
 class LGFX : public lgfx::LGFX_Device {
@@ -85,8 +88,8 @@ public:
   LGFX(void) {
     {
       auto cfg = _panel.config();
-      cfg.memory_width = W;  cfg.memory_height = H;
-      cfg.panel_width = W;   cfg.panel_height = H;
+      cfg.memory_width = PANEL_W;  cfg.memory_height = PANEL_H;
+      cfg.panel_width = PANEL_W;   cfg.panel_height = PANEL_H;
       cfg.offset_x = 0;      cfg.offset_y = 0;
       _panel.config(cfg);
     }
@@ -186,6 +189,12 @@ bool gaugeClimate = false;
 float gaugeTempC = 0, gaugeHumidity = 0;
 int view = 0;                      // 0 dial, 1 number, 2 bar, 3 colour block
 bool touchWasDown = false;
+unsigned long touchDownMs = 0;
+bool touchTurned = false;
+// Which way up the picture is: 0 normal, 1 a quarter turn clockwise,
+// 2 upside down, 3 a quarter turn the other way.
+int rotation = 0;
+bool portrait() { return H > W; }
 String lastDrawn = "";
 
 uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return lcd.color565(r, g, b); }
@@ -622,6 +631,120 @@ void drawClock(Zone z) {
 }
 
 // Redraw only when something on the screen has changed.
+// ---------- the same views for an upright screen (600 x 1024) ----------
+
+// Medium text, made smaller when it would not fit the width.
+void fitText(const String& text, int cx, int cy, int px, uint16_t fg, uint16_t bg) {
+  float w = vacTextWidth(VAC_MED, text.c_str(), px / 90.0f);
+  if (w > W - 40) px = (int)(px * (W - 40) / w);
+  midText(text, cx, cy, px, fg, bg);
+}
+// Temperature and humidity in the middle of the line.
+void climateCentered(int cy, int px, uint16_t fg, uint16_t bg) {
+  String text = climateText();
+  if (text.length()) midText(text, W / 2, cy, px, fg, bg);
+}
+void statusUpright(Zone z, uint16_t fg) {
+  canvas.fillCircle(46, 62, 18, zoneColor(z));
+  midText(zoneLabel(z), 80, 64, 40, fg, C_BG, true);
+}
+
+void drawDialUpright(Zone z) {
+  const int cx = W / 2, cy = 430, rOut = 284, rIn = 232;
+  uint16_t fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  canvas.fillSprite(C_BG);
+  statusUpright(z, fg);
+
+  float aY = 180 + fracOf(YELLOW_AT) * 180, aG = 180 + fracOf(GREEN_AT) * 180;
+  canvas.fillArc(cx, cy, rIn, rOut, 180, aY, rgb(229, 72, 77));
+  canvas.fillArc(cx, cy, rIn, rOut, aY, aG, rgb(245, 184, 61));
+  canvas.fillArc(cx, cy, rIn, rOut, aG, 360, rgb(63, 185, 80));
+  for (int v = 5; v <= 25; v += 5) {
+    float a = (180 + (v / 30.0) * 180) * DEG_TO_RAD;
+    canvas.drawWideLine(cx + cos(a) * (rIn - 8), cy + sin(a) * (rIn - 8), cx + cos(a) * (rIn - 26), cy + sin(a) * (rIn - 26), 2, muted);
+    label(String(v), cx + cos(a) * (rIn - 54), cy + sin(a) * (rIn - 54), &fonts::DejaVu24, muted, middle_center);
+  }
+  float a = (180 + (z == Z_OFF ? 0 : fracOf(inHg)) * 180) * DEG_TO_RAD;
+  float tx = cx + cos(a) * 204, ty = cy + sin(a) * 204;
+  float px = -sin(a) * 13, py = cos(a) * 13;
+  canvas.fillTriangle(tx, ty, cx + px, cy + py, cx - px, cy - py, fg);
+  canvas.fillCircle(cx, cy, 24, fg);
+
+  bigText(numberText(z), W / 2, 620, 2.6, fg, C_BG);
+  fitText(unitText(z), W / 2, 750, 40, muted, C_BG);
+  climateCentered(900, 48, muted, C_BG);
+}
+
+void drawNumberUpright(Zone z) {
+  uint16_t fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  canvas.fillSprite(C_BG);
+  statusUpright(z, fg);
+  bigText(numberText(z), W / 2, 400, 2.7, fg, C_BG);
+  fitText(unitText(z), W / 2, 540, 40, muted, C_BG);
+  climateCentered(720, 56, muted, C_BG);
+  canvas.fillRoundRect(40, 930, W - 80, 40, 20, zoneColor(z));
+}
+
+void drawBarUpright(Zone z) {
+  uint16_t fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  canvas.fillSprite(C_BG);
+  statusUpright(z, fg);
+  bigText(numberText(z), W / 2, 360, 2.7, fg, C_BG);
+  fitText(unitText(z), W / 2, 500, 40, muted, C_BG);
+
+  const int x0 = 40, bw = W - 80, y0 = 640, bh = 70;
+  int xY = x0 + fracOf(YELLOW_AT) * bw, xG = x0 + fracOf(GREEN_AT) * bw;
+  canvas.fillRoundRect(x0, y0, bw, bh, 20, rgb(63, 185, 80));
+  canvas.fillRoundRect(x0, y0, xY - x0 + 20, bh, 20, rgb(229, 72, 77));
+  canvas.fillRect(xY, y0, xG - xY, bh, rgb(245, 184, 61));
+  int xm = x0 + (z == Z_OFF ? 0 : fracOf(inHg)) * bw;
+  canvas.fillRoundRect(xm - 12, y0 - 18, 24, bh + 36, 10, C_BG);
+  canvas.fillRoundRect(xm - 7, y0 - 14, 14, bh + 28, 7, fg);
+  climateCentered(880, 56, muted, C_BG);
+}
+
+void drawBlockUpright(Zone z) {
+  uint16_t bg = zoneColor(z);
+  uint16_t fg = (z == Z_GREEN || z == Z_YELLOW) ? rgb(11, 20, 16) : rgb(255, 255, 255);
+  canvas.fillSprite(bg);
+  fitText(zoneLabel(z), W / 2, 170, 80, fg, bg);
+  bigText(numberText(z), W / 2, 470, 2.7, fg, bg);
+  fitText(unitText(z), W / 2, 680, 56, fg, bg);
+  if (z != Z_OFF) climateCentered(900, 56, fg, bg);
+}
+
+void drawClockUpright(Zone z) {
+  uint16_t fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  canvas.fillSprite(C_BG);
+  bool known;
+  String t = clockText(known);
+  bigText(t, W / 2, 330, 2.5, fg, C_BG);
+  fitText(dateText(), W / 2, 500, 48, muted, C_BG);
+  climateCentered(690, 64, fg, C_BG);
+
+  canvas.fillCircle(46, 958, 12, zoneColor(z));
+  String line = z == Z_OFF ? String("Gauge: ") + (lastError.length() ? lastError : String("no signal"))
+                           : String("Vacuum off   ") + numberText(z) + " inHg";
+  label(line, 72, 960, &fonts::DejaVu24, muted, middle_left);
+}
+
+// Turns the picture and makes the drawing area fit the new shape.
+// Returns false when there is no memory for it.
+bool applyRotation(int r, bool save) {
+  r &= 3;
+  rotation = r;
+  lcd.setRotation(r);
+  int w = lcd.width(), h = lcd.height();
+  if (w != W || h != H || canvas.getBuffer() == nullptr) {
+    canvas.deleteSprite();
+    W = w; H = h;
+    if (!canvas.createSprite(W, H)) return false;
+  }
+  lastDrawn = "";
+  if (save) prefs.putInt("rot", r);
+  return true;
+}
+
 void draw(bool force) {
   Zone z = zoneNow();
   bool clock = clockMode();
@@ -630,7 +753,16 @@ void draw(bool force) {
                (clock ? clockText(known) + dateText() : String("")) + "|" + String(GREEN_AT, 1) + String(YELLOW_AT, 1) + "|" + climateText();
   if (!force && key == lastDrawn) return;
   lastDrawn = key;
-  if (clock) drawClock(z);
+  if (portrait()) {
+    if (clock) drawClockUpright(z);
+    else switch (view) {
+      case 1:  drawNumberUpright(z); break;
+      case 2:  drawBarUpright(z);    break;
+      case 3:  drawBlockUpright(z);  break;
+      default: drawDialUpright(z);   break;
+    }
+  }
+  else if (clock) drawClock(z);
   else switch (view) {
     case 1:  drawNumber(z); break;
     case 2:  drawBar(z);    break;
@@ -642,8 +774,8 @@ void draw(bool force) {
 
 void message(const char* line1, const String& line2) {
   canvas.fillSprite(C_BG);
-  midText(line1, W / 2, 260, 56, rgb(242, 245, 248), C_BG);
-  label(line2, W / 2, 340, &fonts::DejaVu24, rgb(154, 167, 179), middle_center);
+  fitText(line1, W / 2, H / 2 - 40, 56, rgb(242, 245, 248), C_BG);
+  label(line2, W / 2, H / 2 + 40, &fonts::DejaVu24, rgb(154, 167, 179), middle_center);
   canvas.pushSprite(0, 0);
 }
 
@@ -771,7 +903,10 @@ void setup() {
   boardBegin();
   bool lcdOk = lcd.init();
   Serial.printf("[VacDisplay] screen init: %s\n", lcdOk ? "ok" : "FAILED");
-  lcd.setRotation(0);
+  prefs.begin("vacdisplay", false);
+  rotation = prefs.getInt("rot", 0) & 3;
+  lcd.setRotation(rotation);
+  W = lcd.width(); H = lcd.height();
 
   lcd.fillScreen(C_BG);
   lcd.setFont(&fonts::DejaVu40);
@@ -790,7 +925,6 @@ void setup() {
   }
   Serial.println("[VacDisplay] screen buffer ready");
 
-  prefs.begin("vacdisplay", false);
   view = prefs.getInt("view", 0);
   if (view < 0 || view >= VIEW_COUNT) view = 0;
 
@@ -830,8 +964,15 @@ void loop() {
 
   // A tap changes the gauge view (not while the clock is showing).
   int32_t tx, ty;
+  // Holding a finger on it for 2 seconds turns the picture a quarter turn.
   bool down = lcd.getTouch(&tx, &ty) > 0;
-  if (down && !touchWasDown && now - lastTouchMs > 300) {
+  if (down && !touchWasDown) { touchDownMs = now; touchTurned = false; }
+  if (down && !touchTurned && now - touchDownMs >= 2000) {
+    touchTurned = true;
+    if (!applyRotation(rotation + 1, true)) applyRotation(0, true);
+    draw(true);
+  }
+  if (!down && touchWasDown && !touchTurned && now - touchDownMs >= 30 && now - lastTouchMs > 300) {
     lastTouchMs = now;
     if (!clockMode()) {
       view = (view + 1) % VIEW_COUNT;
