@@ -37,6 +37,8 @@ var VG = {
   summary: null,
   panelApplied: false,
   ip: null,          // gauge's own IP, learned from its reply
+  displays: 0,       // shop displays reading the gauge right now (the gauge counts them)
+  displaysAt: 0,
   // ncSender's own Safe Z setting (mm, machine coordinates), read from its API.
   safeZ: { value: null, at: 0, askedAt: 0, busy: false, error: null },
   port: 8090,        // ncSender's port; the plugin pages report the real one
@@ -79,7 +81,9 @@ function buildInitialConfig(raw) {
     liftMm: vgNum(raw.liftMm, 20, 0, 200),
     miniStyle: VG_MINI_STYLES.indexOf(raw.miniStyle) >= 0 ? raw.miniStyle : 'number',
     miniSize: Math.round(vgNum(raw.miniSize, 230, VG_PANEL_MIN_W, VG_PANEL_W)),
-    pinned: raw.pinned !== false
+    pinned: raw.pinned !== false,
+    // Off by default: a shop display that is switched on also turns the check on.
+    displayCheck: raw.displayCheck === true
   };
   VG.cfg = cfg;
   return cfg;
@@ -141,7 +145,8 @@ function vgParse(body) {
     volts: typeof j.volts === 'number' ? j.volts : null,
     uptimeSec: typeof j.uptimeSec === 'number' ? j.uptimeSec : null,
     rssi: typeof j.rssi === 'number' ? j.rssi : null,
-    ip: vgPrivateIp(j.ip)
+    ip: vgPrivateIp(j.ip),
+    displays: typeof j.displays === 'number' && j.displays > 0 ? Math.floor(j.displays) : 0
   };
 }
 
@@ -195,6 +200,8 @@ function vgPoll(now) {
         VG.lastError = null;
         VG.ipFailSince = 0;
         if (r.ip) VG.ip = r.ip;
+        VG.displays = r.displays;
+        VG.displaysAt = t;
       } catch (e) {
         VG.lastError = 'Unexpected reply from the gauge';
         d.failedPolls++;
@@ -212,10 +219,17 @@ function vgFmt(v) {
 // checked and the job is never warned, held or stopped.
 // On an ncSender without the floating panel the pin is kept per browser and
 // this script cannot see it, so there the check follows the setting alone.
+// With "displayCheck" on, a shop display that is switched on counts like a
+// pinned gauge: the gauge reports how many displays are reading it.
+var VG_DISPLAY_KEEP_MS = 30000;   // a display seen this recently still counts (covers a short WiFi gap)
+function vgDisplaysOn(now) {
+  return VG.displays > 0 && VG.displaysAt > 0 && now - VG.displaysAt <= VG_DISPLAY_KEEP_MS ? VG.displays : 0;
+}
 function vgGuardOn() {
   var cfg = VG.cfg;
   if (!cfg || cfg.guardMode === 'off') return false;
-  return !pluginContext.overlay || cfg.pinned;
+  if (!pluginContext.overlay || cfg.pinned) return true;
+  return cfg.displayCheck && vgDisplaysOn(Date.now()) > 0;
 }
 
 function vgGuard(now) {
@@ -526,6 +540,7 @@ function onRequest(payload) {
     guard: {
       mode: VG.cfg ? VG.cfg.guardMode : 'off',
       active: vgGuardOn(),
+      displays: vgDisplaysOn(now),
       weak: VG.weakSince > 0,
       lastAction: VG.lastAction,
       lastActionAgoMs: VG.lastActionAt ? now - VG.lastActionAt : null,

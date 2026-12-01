@@ -44,7 +44,7 @@
 #include <esp_partition.h>
 #include <time.h>
 
-#define FW_VERSION "1.8"
+#define FW_VERSION "1.9"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
@@ -155,6 +155,13 @@ bool jsonNumber(const String& json, const char* key, float& out) {
   return true;
 }
 
+// This display's own id (from its network address), sent with every request.
+String displayId() {
+  String mac = WiFi.macAddress();
+  mac.replace(":", "");
+  return mac;
+}
+
 // A typed IP address is used as it is. A name ending in .local is looked up
 // once and remembered, and looked up again only after several failures.
 bool resolveGauge() {
@@ -182,7 +189,7 @@ void pollGauge() {
   http.setConnectTimeout(1200);
   http.setTimeout(1500);
   http.setReuse(false);
-  String url = String("http://") + gaugeIp.toString() + "/api/vacuum";
+  String url = String("http://") + gaugeIp.toString() + "/api/vacuum?display=" + displayId();
   bool ok = false;
   if (http.begin(url)) {
     int code = http.GET();

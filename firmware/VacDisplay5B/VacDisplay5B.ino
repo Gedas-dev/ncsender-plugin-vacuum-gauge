@@ -41,7 +41,7 @@
 #include <esp_partition.h>
 #include "VacFont.h"   // smooth large text - keep this file in the same folder
 
-#define FW_VERSION "1.5"
+#define FW_VERSION "1.6"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
@@ -248,6 +248,14 @@ bool jsonNumber(const String& json, const char* key, float& out) {
   return true;
 }
 
+// This display's own id (from its network address), sent with every request,
+// so the gauge can tell the ncSender plugin that a display is switched on.
+String displayId() {
+  String mac = WiFi.macAddress();
+  mac.replace(":", "");
+  return mac;
+}
+
 bool resolveGauge() {
   IPAddress ip;
   if (ip.fromString(gaugeHost)) { gaugeIp = ip; gaugeIpKnown = true; return true; }
@@ -273,7 +281,7 @@ void pollGauge() {
   http.setTimeout(1500);
   http.setReuse(false);
   bool ok = false;
-  if (http.begin(String("http://") + gaugeIp.toString() + "/api/vacuum")) {
+  if (http.begin(String("http://") + gaugeIp.toString() + "/api/vacuum?display=" + displayId())) {
     int code = http.GET();
     if (code == 200) {
       float v;

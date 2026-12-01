@@ -43,7 +43,7 @@
 #include <Wire.h>
 #include <esp_partition.h>
 
-#define FW_VERSION "1.7"
+#define FW_VERSION "1.8"
 
 // ---------------- settings you change ----------------
 // Leave the WiFi lines as they are to set WiFi from a phone (setup mode).
@@ -380,8 +380,37 @@ void applyStaticIp() {
   Serial.println(WiFi.localIP());
 }
 
+// Shop displays say who they are when they ask for the reading
+// (/api/vacuum?display=<id>). The gauge counts the ones seen in the last 15
+// seconds and reports the number, so the ncSender plugin can keep its vacuum
+// check on while a display is switched on.
+const int DISPLAY_SLOTS = 6;
+uint32_t displayId[DISPLAY_SLOTS];
+unsigned long displaySeenMs[DISPLAY_SLOTS];
+bool displayUsed[DISPLAY_SLOTS];
+
+void noteDisplay(const String& id) {
+  uint32_t h = 2166136261u;                         // short fingerprint of the id
+  for (unsigned i = 0; i < id.length(); i++) h = (h ^ (uint8_t)id[i]) * 16777619u;
+  unsigned long now = millis();
+  int slot = -1;
+  for (int i = 0; i < DISPLAY_SLOTS; i++) if (displayUsed[i] && displayId[i] == h) slot = i;
+  for (int i = 0; slot < 0 && i < DISPLAY_SLOTS; i++) if (!displayUsed[i] || now - displaySeenMs[i] > 15000) slot = i;
+  if (slot < 0) return;
+  displayUsed[slot] = true;
+  displayId[slot] = h;
+  displaySeenMs[slot] = now;
+}
+int displaysOn() {
+  int n = 0;
+  unsigned long now = millis();
+  for (int i = 0; i < DISPLAY_SLOTS; i++) if (displayUsed[i] && now - displaySeenMs[i] <= 15000) n++;
+  return n;
+}
+
 void handleVacuum() {
   addCors();
+  if (server.hasArg("display")) noteDisplay(server.arg("display"));
   if (!sensorPresent()) {
     server.send(503, "application/json", "{\"error\":\"sensor not connected\"}");
     return;
@@ -392,11 +421,11 @@ void handleVacuum() {
   if (climateKind != CLIMATE_NONE && !isnan(climateTempC)) {
     snprintf(climate, sizeof(climate), "\"tempC\":%.1f,\"humidity\":%.0f", climateTempC, climateHumidity);
   }
-  char buf[400];
+  char buf[420];
   snprintf(buf, sizeof(buf),
-    "{\"inHg\":%.2f,\"kPa\":%.2f,\"volts\":%.3f,\"zeroOffsetKpa\":%.2f,\"rssi\":%d,\"uptimeSec\":%lu,\"name\":\"%s\",\"ip\":\"%s\",\"fw\":\"" FW_VERSION "\",\"chip\":\"" CONFIG_IDF_TARGET "\",\"sensorPin\":%d,%s}",
+    "{\"inHg\":%.2f,\"kPa\":%.2f,\"volts\":%.3f,\"zeroOffsetKpa\":%.2f,\"rssi\":%d,\"uptimeSec\":%lu,\"name\":\"%s\",\"ip\":\"%s\",\"fw\":\"" FW_VERSION "\",\"chip\":\"" CONFIG_IDF_TARGET "\",\"sensorPin\":%d,\"displays\":%d,%s}",
     currentInHg(), currentKpa(), filteredVolts, zeroOffsetKpa, (int)WiFi.RSSI(), millis() / 1000UL, HOSTNAME,
-    WiFi.localIP().toString().c_str(), pinSensor, climate);
+    WiFi.localIP().toString().c_str(), pinSensor, displaysOn(), climate);
   server.send(200, "application/json", buf);
 }
 

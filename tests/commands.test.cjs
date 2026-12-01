@@ -53,6 +53,7 @@ test('settings saved by older versions load unchanged', () => {
   const old13 = Object.assign({}, old12, { guardMode: 'stop', liftMm: 15, miniStyle: 'dial', miniSize: 180, pinned: false });
   const d = world().cfg(old13);
   for (const k of Object.keys(old13)) eq(d[k], old13[k], k);
+  eq(d.displayCheck, false, 'new option stays off for old settings');
 });
 test('bad settings are replaced by defaults, not passed through', () => {
   const c = world().cfg({ guardMode: 'explode', pollMs: 1, liftMm: 9999, miniStyle: 'x', raiseTo: 'moon', greenAt: 'abc' });
@@ -89,6 +90,39 @@ test('mini gauge unpinned: the check is off in every mode', () => {
 });
 test('ncSender without the floating panel: the check follows the setting', () => {
   const w = world({ panel: false }); w.cfg(Object.assign({ guardMode: 'hold', pinned: false }, BASE)); w.vacuum(-3, 4000); eq(w.sent, ['!']);
+});
+// A reply from the gauge that says how many shop displays are reading it.
+function gaugeSays(w, displays, ageMs) {
+  w.run('VG.displays=' + displays + '; VG.displaysAt=Date.now()-' + (ageMs || 0));
+}
+test('"also check when a shop display is on" is off by default', () => {
+  eq(world().cfg({}).displayCheck, false);
+  for (const m of ['warn', 'hold', 'park', 'stop']) {
+    const w = world(); w.cfg(Object.assign({ guardMode: m, pinned: false }, BASE)); gaugeSays(w, 1); w.vacuum(-1, 6000);
+    eq(w.sent, [], m); eq(w.notices.length, 0, m);
+  }
+});
+test('unpinned + display check on + a display on: the check acts', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'hold', pinned: false, displayCheck: true }, BASE)); gaugeSays(w, 1); w.vacuum(-3, 4000);
+  eq(w.sent, ['!']); eq(w.run('onRequest({action:"status"}).guard.active'), true); eq(w.run('onRequest({action:"status"}).guard.displays'), 1);
+  const s = world(); s.cfg(Object.assign({ guardMode: 'stop', pinned: false, displayCheck: true }, BASE)); gaugeSays(s, 2); s.run('vgSafeZStep(1e9)'); s.vacuum(-3, 3000); s.finishStop();
+  eq(s.sent, ['STOPJOB', 'M5', '$J=G53 G21 G90 Z-5 F1500']);
+});
+test('unpinned + display check on, but no display on: the check stays off', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'hold', pinned: false, displayCheck: true }, BASE)); gaugeSays(w, 0); w.vacuum(-1, 6000);
+  eq(w.sent, []); eq(w.notices.length, 0);
+  const old = world(); old.cfg(Object.assign({ guardMode: 'hold', pinned: false, displayCheck: true }, BASE)); gaugeSays(old, 1, 60000); old.vacuum(-1, 6000);
+  eq(old.sent, [], 'a display last seen a minute ago does not count');
+});
+test('mode off wins over a display being on', () => {
+  const w = world(); w.cfg(Object.assign({ guardMode: 'off', pinned: false, displayCheck: true }, BASE)); gaugeSays(w, 1); w.vacuum(-1, 6000); eq(w.sent, []); eq(w.notices.length, 0);
+});
+test('the gauge reply sets the display count; old gauge firmware gives none', () => {
+  const w = world();
+  eq(w.run('vgParse(\'{"inHg":-20,"displays":2}\').displays'), 2);
+  eq(w.run('vgParse(\'{"inHg":-20}\').displays'), 0);
+  eq(w.run('vgParse(\'{"inHg":-20,"displays":"x"}\').displays'), 0);
+  eq(w.run('vgParse(\'{"inHg":-20,"displays":-3}\').displays'), 0);
 });
 test('gauge offline is reported and never holds or stops the job', () => {
   const w = world(); w.cfg(Object.assign({ guardMode: 'stop' }, BASE));
