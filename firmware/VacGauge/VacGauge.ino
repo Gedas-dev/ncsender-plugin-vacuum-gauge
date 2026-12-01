@@ -17,7 +17,8 @@
  *
  * Optional: a temperature and humidity sensor (SHT30, SHT40, AHT20, M5Stack
  * ENV III / ENV IV unit) on the I2C pins. On the ATOM Lite these are the
- * bottom pins G25 (SDA) and G21 (SCL), plus 3V3 and G. The shop display and
+ * bottom pins G25 (SDA) and G21 (SCL), plus G and power (5V for an M5Stack
+ * ENV unit, 3V3 for a bare sensor board). The shop display and
  * the gauge's web page then show the workshop climate.
  *
  * WiFi, three ways:
