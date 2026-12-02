@@ -44,6 +44,12 @@
 
   /* ---- animated table: load the sheet, pump on, sheet held ---- */
   .vg-scene { min-width: 0; border: 1px solid var(--color-border, #3a4652); border-radius: var(--radius-medium, 10px); background: var(--color-surface-muted, #1c252e); padding: 10px 12px 12px; --vg-air: #3fb950; --vg-air-dur: 0.7s; }
+  .vg-pump { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; font-size: 0.9rem; }
+  .vg-pump[hidden] { display: none; }
+  .vg-pump .vg-msg { flex: 1; min-width: 0; }
+  .vg-pump .vg-btn { min-width: 132px; padding: 10px 16px; }
+  .vg-pump .vg-btn.vg-stop { background: #e5484d; border-color: #e5484d; color: #fff; }
+  .vg-pump .vg-btn:disabled { opacity: 0.45; cursor: default; }
   .vg-steps { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; font-size: 0.8rem; color: var(--color-text-secondary, #9aa7b3); }
   .vg-step { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--color-border, #3a4652); white-space: nowrap; }
   .vg-step.vg-on { border-color: var(--vg-air); color: var(--color-text-primary, #e8edf2); font-weight: 700; }
@@ -166,6 +172,11 @@
     </div>
 
     <div class="vg-scene vg-s-off vg-demo" id="vg-scene">
+      <div class="vg-pump" id="vg-pump" hidden>
+        <span class="vg-dot" id="vg-pump-dot"></span><b id="vg-pump-state">Vacuum pump</b>
+        <span class="vg-msg" id="vg-pump-msg"></span>
+        <button class="vg-btn vg-primary" id="vg-pump-btn" type="button">Start pump</button>
+      </div>
       <svg viewBox="0 0 640 320" role="img" aria-label="Vacuum table animation">
         <line x1="20" y1="304" x2="620" y2="304" stroke="currentColor" stroke-width="1.5" opacity="0.35"/>
         <!-- frame legs -->
@@ -796,6 +807,64 @@
 
   // The carriage and the spindle follow the real machine: X and Z from the
   // machine position, and the bit is shown turning only while a job runs.
+  // ---- Vacuum pump button --------------------------------------------------
+  // The pump is switched by the "Shelly Dust & Vacuum" plugin, which owns the
+  // relay and its settings. This window only asks that plugin, and only when
+  // the user presses the button. Start is one press. Stop needs a second
+  // press, and is refused while a job is running or paused.
+  var SHELLY_ID = 'com.community.shellydustextractor';
+  var pump = { known: false, on: false, reachable: true, busy: false, armedUntil: 0, job: '', note: '', noteUntil: 0 };
+  function pumpAsk(body) {
+    return fetch(apiBase() + '/api/plugins/' + SHELLY_ID + '/request', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
+    }).then(function (res) { return res.ok ? res.json() : null; })
+      .catch(function () { return null; })
+      .then(function (st) {
+        var d = st && st.devices ? st.devices.pump : null;
+        pump.known = !!(d && d.settings && d.settings.host && d.relay);
+        if (pump.known) {
+          pump.reachable = d.relay.reachable !== false;
+          pump.on = d.relay.switching === true || (d.relay.switching !== false && d.relay.output === true);
+        }
+        pumpShow();
+      });
+  }
+  function pumpShow() {
+    var box = $('vg-pump'); if (!box) return;
+    box.hidden = !pump.known;
+    if (!pump.known) return;
+    var now = Date.now(), jobOn = pump.job === 'running' || pump.job === 'paused';
+    var armed = pump.armedUntil > now, btn = $('vg-pump-btn');
+    $('vg-pump-dot').style.background = !pump.reachable ? '#7d8a96' : pump.on ? '#3fb950' : '#e5484d';
+    $('vg-pump-state').textContent = !pump.reachable ? 'Vacuum pump: no reply from the Shelly' : pump.on ? 'Vacuum pump: ON' : 'Vacuum pump: OFF';
+    btn.textContent = !pump.on ? 'Start pump' : armed ? 'Press again to stop' : 'Stop pump';
+    btn.className = 'vg-btn ' + (pump.on ? 'vg-stop' : 'vg-primary');
+    btn.disabled = pump.busy || !pump.reachable || (pump.on && jobOn);
+    $('vg-pump-msg').textContent = pump.noteUntil > now ? pump.note : pump.on && jobOn ? 'A job is running, so the pump cannot be stopped here.' : '';
+  }
+  function pumpSay(text) { pump.note = text; pump.noteUntil = Date.now() + 4000; }
+  $('vg-pump-btn').addEventListener('click', function () {
+    if (!pump.known || pump.busy) return;
+    var now = Date.now();
+    if (pump.on) {
+      if (pump.job === 'running' || pump.job === 'paused') { pumpShow(); return; }
+      if (pump.armedUntil <= now) { pump.armedUntil = now + 3000; pumpShow(); setTimeout(pumpShow, 3100); return; }
+    }
+    var want = pump.on ? 'off' : 'on';
+    pump.armedUntil = 0; pump.busy = true; pumpShow();
+    pumpAsk({ action: want, device: 'pump' }).then(function () {
+      pump.busy = false;
+      pumpSay(want === 'on' ? 'Start sent' : 'Stop sent');
+      pumpShow();
+      setTimeout(function () { if (document.body.contains(root)) pumpAsk({}); }, 1200);
+    });
+  });
+  var pumpTimer = setInterval(function () {
+    if (!document.body.contains(root)) { clearInterval(pumpTimer); return; }
+    if (!pump.busy) pumpAsk({});
+  }, 2000);
+  pumpAsk({});
+
   var machineText = '';
   function showMachine(m) {
     var sc = $('vg-scene'); if (!sc) return;
@@ -803,6 +872,7 @@
     $('vg-carriage').style.transform = 'translateX(' + ((x - 0.5) * 330).toFixed(1) + 'px)';
     $('vg-zaxis').style.transform = 'translateY(' + ((1 - zf) * 12).toFixed(1) + 'px)';
     var st = m ? String(m.status || '') : '', job = m ? m.job : '';
+    if (job !== pump.job) { pump.job = job; pumpShow(); }
     var cutting = job === 'running' && st.indexOf('Hold') !== 0;
     if (sc.classList) { if (cutting) sc.classList.add('vg-cutting'); else sc.classList.remove('vg-cutting'); }
     if (cutting !== sceneCut) { sceneCut = cutting; showSteps(); }
