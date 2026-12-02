@@ -49,7 +49,7 @@ An **M5Stack CoreS3 Lite** or a **Waveshare ESP32-S3-Touch-LCD-5B** (5 inch) sho
 - Works lying, upright or upside down. Hold a finger on the screen for 2 seconds to turn the picture.
 - Shows temperature and humidity when you add a small sensor (M5Stack ENV III, ENV IV or ENV Pro, or an SHT30, SHT40, AHT20 or BME688 board) to the display or to the gauge.
 
-![The display views on the CoreS3 Lite, lying and upright: Dial, Number, Bar, Colour block and the clock](docs/shop-display-preview.png)
+![The display views on the CoreS3 Lite, lying and upright: Dial, Number, Bar, Colour block and the clock](docs/shop-displays.png)
 
 ## Safety notes
 
