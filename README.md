@@ -48,7 +48,7 @@ An **M5Stack CoreS3 Lite** or a **Waveshare ESP32-S3-Touch-LCD-5B** (5 inch) sho
 - Shows a clock when the vacuum is off.
 - Works lying, upright or upside down. Hold a finger on the screen for 2 seconds to turn the picture.
 - Shows temperature and humidity when you add a small sensor (M5Stack ENV III, ENV IV or ENV Pro, or an SHT30, SHT40, AHT20 or BME688 board) to the display or to the gauge.
-- Temperature a few degrees too high? Move the sensor away from warm electronics, or type a **Temperature correction** on the flasher page.
+- Temperature a few degrees too high? Move the sensor away from warm electronics, or type a **Temperature correction** on the flasher page for the board the sensor is plugged into.
 
 ![The display views on the CoreS3 Lite, lying and upright: Dial, Number, Bar, Colour block and the clock](docs/shop-displays.png)
 

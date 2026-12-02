@@ -43,7 +43,7 @@
 #include <Wire.h>
 #include <esp_partition.h>
 
-#define FW_VERSION "1.8"
+#define FW_VERSION "1.9"
 
 // ---------------- settings you change ----------------
 // Leave the WiFi lines as they are to set WiFi from a phone (setup mode).
@@ -184,6 +184,9 @@ enum ClimateKind { CLIMATE_NONE, CLIMATE_SHT4X, CLIMATE_SHT3X, CLIMATE_AHT, CLIM
 ClimateKind climateKind = CLIMATE_NONE;
 uint8_t climateAddr = 0;
 float climateTempC = NAN, climateHumidity = NAN;
+// Added to the measured temperature (degrees C), set on the flasher page.
+// A sensor close to warm electronics reads a few degrees too high.
+float tempFix = 0;
 unsigned long climateNextMs = 0;
 int climateFails = 0;
 
@@ -419,7 +422,15 @@ void handleVacuum() {
   // depend on the .local name being looked up again every few minutes.
   char climate[48] = "\"tempC\":null,\"humidity\":null";
   if (climateKind != CLIMATE_NONE && !isnan(climateTempC)) {
-    snprintf(climate, sizeof(climate), "\"tempC\":%.1f,\"humidity\":%.0f", climateTempC, climateHumidity);
+    // With the correction; the humidity is moved with it (Magnus formula):
+    // the same air is drier when it is warmer.
+    float t = climateTempC + tempFix, h = climateHumidity;
+    if (tempFix != 0) {
+      h = h * expf(17.62f * climateTempC / (243.12f + climateTempC)) / expf(17.62f * t / (243.12f + t));
+      if (h < 0) h = 0;
+      if (h > 100) h = 100;
+    }
+    snprintf(climate, sizeof(climate), "\"tempC\":%.1f,\"humidity\":%.0f", t, h);
   }
   char buf[420];
   snprintf(buf, sizeof(buf),
@@ -479,7 +490,7 @@ setInterval(t,500);t();
 //
 // The flasher page writes a small block at the start of the unused "spiffs"
 // data partition:
-//   "VGCFG2\0\0"  8 bytes
+//   "VGCFG3\0\0"  8 bytes ("VGCFG2" from older flasher pages is still read)
 //   id             4 bytes, a random number, new for every flash
 //   3 texts        WiFi name, password, fixed address: 1 length byte + the text
 //   4 pin bytes    sensor pin, light pin, light type, button pin (255 = not fitted)
@@ -498,9 +509,11 @@ uint32_t vgCrc32(const uint8_t* data, size_t len) {
 
 // Reads the block. Returns false if there is none or it is damaged.
 // pins[4] = sensor pin, light pin, light type, button pin.
-bool vgParseFlashed(const uint8_t* buf, size_t size, uint32_t* id, String* ssid, String* pass, String* ip, uint8_t* pins) {
-  static const uint8_t MAGIC[8] = { 'V', 'G', 'C', 'F', 'G', '2', 0, 0 };
-  if (size < 23 || memcmp(buf, MAGIC, 8) != 0) return false;
+// "VGCFG3" has two more bytes after the pins: the temperature correction in
+// tenths of a degree (signed, low byte first). "VGCFG2" has none.
+bool vgParseFlashed(const uint8_t* buf, size_t size, uint32_t* id, String* ssid, String* pass, String* ip, uint8_t* pins, int16_t* fixTenths) {
+  if (size < 23 || memcmp(buf, "VGCFG", 5) != 0 || (buf[5] != '2' && buf[5] != '3') || buf[6] != 0 || buf[7] != 0) return false;
+  bool v3 = buf[5] == '3';
   size_t pos = 12;
   String* out[3] = { ssid, pass, ip };
   const size_t maxLen[3] = { 32, 64, 15 };
@@ -512,9 +525,11 @@ bool vgParseFlashed(const uint8_t* buf, size_t size, uint32_t* id, String* ssid,
     for (size_t i = 0; i < len; i++) *out[f] += (char)buf[pos + i];
     pos += len;
   }
-  if (pos + 8 > size) return false;
+  if (pos + 10 > size) return false;
   for (int i = 0; i < 4; i++) pins[i] = buf[pos + i];
   pos += 4;
+  *fixTenths = 0;
+  if (v3) { *fixTenths = (int16_t)((uint16_t)buf[pos] | ((uint16_t)buf[pos + 1] << 8)); pos += 2; }
   uint32_t want = (uint32_t)buf[pos] | ((uint32_t)buf[pos + 1] << 8) | ((uint32_t)buf[pos + 2] << 16) | ((uint32_t)buf[pos + 3] << 24);
   if (vgCrc32(buf, pos) != want) return false;
   *id = (uint32_t)buf[8] | ((uint32_t)buf[9] << 8) | ((uint32_t)buf[10] << 16) | ((uint32_t)buf[11] << 24);
@@ -530,13 +545,15 @@ void importFlashedSettings() {
   uint32_t id = 0;
   String ssid, pass, ip;
   uint8_t pins[4];
-  if (!vgParseFlashed(buf, sizeof(buf), &id, &ssid, &pass, &ip, pins)) return;
+  int16_t fixTenths = 0;
+  if (!vgParseFlashed(buf, sizeof(buf), &id, &ssid, &pass, &ip, pins, &fixTenths)) return;
   if (prefs.getBool("cfgset", false) && prefs.getUInt("cfgid", 0) == id) return;   // already taken over
   prefs.putUChar("pSensor", pins[0]);
   prefs.putUChar("pLed", pins[1]);
   prefs.putUChar("pLedType", pins[2]);
   prefs.putUChar("pButton", pins[3]);
   prefs.putBool("pinsSet", true);
+  prefs.putFloat("tempfix", fixTenths >= -200 && fixTenths <= 200 ? fixTenths / 10.0f : 0);
   if (ssid.length()) {            // no WiFi typed on the flasher: keep the saved one
     prefs.putString("ssid", ssid);
     prefs.putString("pass", pass);
@@ -724,6 +741,7 @@ void setup() {
   Serial.begin(115200);
   prefs.begin("vacgauge", false);
   zeroOffsetKpa = prefs.getFloat("zero", 0.0);
+  tempFix = prefs.getFloat("tempfix", 0);
 
   importFlashedSettings();
   loadPins();

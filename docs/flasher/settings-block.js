@@ -51,11 +51,12 @@ export function checkPins(chip, pins) {
 }
 
 // One flash sector (4096 bytes), unused space filled with 0xFF.
-export function buildSettingsBlock(ssid, pass, ip, pins, id) {
+// tempFix: degrees C added to the temperature sensor's reading (0 = none).
+export function buildSettingsBlock(ssid, pass, ip, pins, id, tempFix) {
   const enc = new TextEncoder();
   const texts = [enc.encode(ssid), enc.encode(pass), enc.encode(ip)];
   const out = new Uint8Array(4096).fill(0xFF);
-  out.set([0x56, 0x47, 0x43, 0x46, 0x47, 0x32, 0, 0], 0);            // "VGCFG2\0\0"
+  out.set([0x56, 0x47, 0x43, 0x46, 0x47, 0x33, 0, 0], 0);            // "VGCFG3\0\0"
   if (id === undefined) id = crypto.getRandomValues(new Uint32Array(1))[0];
   new DataView(out.buffer).setUint32(8, id >>> 0, true);
   let pos = 12;
@@ -65,6 +66,9 @@ export function buildSettingsBlock(ssid, pass, ip, pins, id) {
   out[pos++] = noLed ? 255 : pins.led;
   out[pos++] = noLed ? 0 : pins.ledType;
   out[pos++] = pins.button === null ? 255 : pins.button;
+  const tenths = Math.max(-200, Math.min(200, Math.round((Number(tempFix) || 0) * 10)));
+  new DataView(out.buffer).setInt16(pos, tenths, true);
+  pos += 2;
   new DataView(out.buffer).setUint32(pos, crc32(out.subarray(0, pos)), true);
   return out;
 }

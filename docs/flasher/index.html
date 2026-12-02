@@ -132,10 +132,10 @@
       </select>
       <small>Only used when a temperature and humidity sensor is fitted (see "Good to know").</small>
     </div>
-    <div class="field" data-for="display">
+    <div class="field">
       <label for="tempfix">Temperature correction (°C)</label>
       <input id="tempfix" type="number" step="0.1" min="-20" max="20" placeholder="0" inputmode="decimal">
-      <small>Leave empty if the temperature is right. If the display shows 27.3 and a good thermometer shows 21.6, type -5.7. The humidity is corrected with it.</small>
+      <small>Only for a temperature sensor. Set it on the board the sensor is plugged into: on the gauge, every display gets the corrected value. Leave empty if the temperature is right. If it shows 27.3 and a good thermometer shows 21.6, type -5.7. The humidity is corrected with it.</small>
     </div>
     <div class="field" data-for="display">
       <label for="dialdir">Dial direction</label>
@@ -307,10 +307,13 @@ import { ESPLoader, Transport } from './esptool-js-0.7.1.js';
 import { checkSettings, checkPins, buildSettingsBlock, checkDisplaySettings, buildDisplayBlock, SENSOR_PINS } from './settings-block.js';
 
 // "T-5.7" for the display's options text, or '' when there is no correction.
-function tempFixOption() {
+function tempFixValue() {
   const v = Math.round(parseFloat($('tempfix').value) * 10) / 10;
-  if (!isFinite(v) || v === 0) return '';
-  return 'T' + Math.max(-20, Math.min(20, v)).toFixed(1);
+  return isFinite(v) ? Math.max(-20, Math.min(20, v)) : 0;
+}
+function tempFixOption() {
+  const v = tempFixValue();
+  return v === 0 ? '' : 'T' + v.toFixed(1);
 }
 
 const $ = (id) => document.getElementById(id);
@@ -505,7 +508,7 @@ async function flash() {
       log('WiFi "' + ssid + '", gauge at ' + $('gauge-host').value.trim() + '.');
     } else {
       const p = pins();
-      files.push({ data: buildSettingsBlock(ssid, pass, $('ip').value.trim(), p), address: build.settingsAddress });
+      files.push({ data: buildSettingsBlock(ssid, pass, $('ip').value.trim(), p, undefined, tempFixValue()), address: build.settingsAddress });
       log('Pins: sensor ' + p.sensor + ', light ' + (p.ledType === 0 ? 'none' : p.led) + ', button ' + (p.button === null ? 'none' : p.button) + '.');
       log(ssid ? 'WiFi settings for "' + ssid + '" will be written with the firmware.' : 'No WiFi typed: set it from a phone after flashing.');
     }
