@@ -1,10 +1,92 @@
 <style>
-  .vg-root { width: min(760px, 86vw); padding: 18px 20px 20px; color: var(--color-text-primary, #e8edf2); font-family: inherit; box-sizing: border-box; }
+  /* Opened from Tools: the plugin owns the whole dialog, nearly full screen
+     (24 px clear all round), like ncCAM and Rotary CAM. It has its own title
+     bar and Close button, and re-arranges for landscape, portrait and small
+     screens. On the Settings > Plugins page it stays an ordinary block. */
+  .plugin-dialog:has(.vg-root) .plugin-dialog-header { display: none !important; }
+  .plugin-dialog-content:has(.vg-root) { padding: 0 !important; overflow: hidden !important; }
+  .plugin-dialog-container:has(.vg-root) { max-height: none !important; max-width: none !important; }
+  .vg-root { width: min(980px, 100%); color: var(--color-text-primary, #e8edf2); font-family: inherit; box-sizing: border-box; text-align: left; }
   .vg-root * { box-sizing: border-box; }
-  .vg-grid { display: grid; grid-template-columns: minmax(240px, 300px) 1fr; gap: 22px; align-items: start; }
-  @media (max-width: 640px) { .vg-grid { grid-template-columns: 1fr; } }
+  .vg-head { display: none; }
+  .vg-grid { display: grid; grid-template-columns: minmax(220px, 36%) 1fr; grid-template-areas: "scene scene" "dial form"; gap: 22px; align-items: start; padding: 18px 20px 20px; }
+  .vg-dial { grid-area: dial; } .vg-scene { grid-area: scene; } .vg-form { grid-area: form; }
+  .vg-cols { display: grid; grid-template-columns: 1fr; }
+  .vg-scene svg { display: block; width: 100%; height: auto; max-height: 40vh; }
+
+  .plugin-dialog-container .vg-root { width: calc(100vw - 48px); height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; background: var(--color-surface, #18222b); }
+  .plugin-dialog-container .vg-head { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--color-border, #3a4652); background: var(--color-surface-muted, #1c252e); flex-shrink: 0; }
+  .vg-head h3 { margin: 0; font-size: 1.15rem; font-weight: 700; flex: 1; }
+  /* Landscape: dial, picture, settings side by side, all the height used */
+  .plugin-dialog-container .vg-grid { flex: 1; min-height: 0; grid-template-columns: clamp(230px, 17vw, 380px) minmax(0, 1fr) clamp(380px, 27vw, 540px); grid-template-rows: minmax(0, 1fr); grid-template-areas: "dial scene form"; align-items: stretch; }
+  .plugin-dialog-container .vg-dial, .plugin-dialog-container .vg-form { min-height: 0; overflow-y: auto; }
+  .plugin-dialog-container .vg-form { padding-right: 4px; }
+  .plugin-dialog-container .vg-scene { display: flex; flex-direction: column; min-height: 0; }
+  .plugin-dialog-container .vg-scene svg { flex: 1; min-height: 0; height: 100%; max-height: none; }
+  /* Portrait or a narrow window: picture on top, dial and settings below */
+  @media (max-width: 1100px) and (orientation: landscape) {
+    .plugin-dialog-container .vg-grid { grid-template-columns: 200px minmax(0, 1fr) minmax(300px, 350px); gap: 16px; }
+  }
+  /* Big monitors: larger text and controls */
+  @media (min-width: 2200px) and (min-height: 1200px) {
+    .plugin-dialog-container .vg-head, .plugin-dialog-container .vg-form, .plugin-dialog-container .vg-steps, .plugin-dialog-container .vg-status, .plugin-dialog-container .vg-sub, .plugin-dialog-container .vg-diag { zoom: 1.3; }
+  }
+  @media (max-width: 820px), (orientation: portrait) {
+    .plugin-dialog-container .vg-grid { grid-template-columns: minmax(220px, 38%) minmax(0, 1fr); grid-template-rows: minmax(160px, 36%) minmax(0, 1fr); grid-template-areas: "scene scene" "dial form"; }
+  }
+  /* Phone: one column that scrolls */
+  @media (max-width: 640px) {
+    .plugin-dialog-container .vg-grid { display: block; overflow-y: auto; }
+    .plugin-dialog-container .vg-grid > * { margin-bottom: 18px; overflow: visible; }
+    .plugin-dialog-container .vg-scene svg { height: auto; max-height: 34vh; flex: none; }
+  }
+  @media (max-height: 640px) { .plugin-dialog-container .vg-head { padding: 7px 14px; } .plugin-dialog-container .vg-grid { padding: 10px 14px; gap: 14px; } }
+
+  /* ---- animated table: load the sheet, pump on, sheet held ---- */
+  .vg-scene { min-width: 0; border: 1px solid var(--color-border, #3a4652); border-radius: var(--radius-medium, 10px); background: var(--color-surface-muted, #1c252e); padding: 10px 12px 12px; --vg-air: #3fb950; --vg-air-dur: 0.7s; }
+  .vg-steps { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; font-size: 0.8rem; color: var(--color-text-secondary, #9aa7b3); }
+  .vg-step { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--color-border, #3a4652); white-space: nowrap; }
+  .vg-step.vg-on { border-color: var(--vg-air); color: var(--color-text-primary, #e8edf2); font-weight: 700; }
+  .vg-scene-cap { margin-left: auto; font-weight: 600; color: var(--color-text-primary, #e8edf2); }
+  .vg-m { fill: var(--color-surface, #18222b); stroke: var(--color-text-secondary, #9aa7b3); stroke-width: 1.5; }
+  .vg-m2 { fill: var(--color-text-secondary, #9aa7b3); }
+  .vg-air { fill: none; stroke: var(--vg-air); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 7 9; opacity: 0; }
+  .vg-press { fill: none; stroke: var(--vg-air); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+  .vg-sheet rect { fill: #d9b77e; stroke: #8a6a3a; stroke-width: 1.5; }
+  .vg-sheet .vg-glow { fill: none; stroke: var(--vg-air); stroke-width: 3; opacity: 0; }
+  .vg-fan { transform-origin: 583px 262px; }
+  .vg-spin { opacity: 0; }
+  @keyframes vg-flow { from { stroke-dashoffset: 16; } to { stroke-dashoffset: 0; } }
+  @keyframes vg-load {
+    0% { transform: translate(-230px, -64px) rotate(-7deg); opacity: 0; }
+    10% { opacity: 1; }
+    42% { transform: translate(0px, -26px) rotate(-3deg); opacity: 1; }
+    56% { transform: translate(0px, 0px) rotate(0deg); opacity: 1; }
+    90% { transform: translate(0px, 0px) rotate(0deg); opacity: 1; }
+    100% { transform: translate(0px, 0px) rotate(0deg); opacity: 0; }
+  }
+  @keyframes vg-lift { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-1.6deg); } }
+  @keyframes vg-push { 0% { transform: translateY(-7px); opacity: 0; } 40% { opacity: 0.9; } 100% { transform: translateY(3px); opacity: 0; } }
+  @keyframes vg-turn { to { transform: rotate(360deg); } }
+  @keyframes vg-blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+  .vg-sheet { transform-origin: 140px 200px; }
+  .vg-s-load .vg-sheet { animation: vg-load 6s ease-in-out infinite; }
+  .vg-s-off .vg-sheet { opacity: 0.35; }
+  .vg-s-off svg { opacity: 0.6; }
+  .vg-s-red .vg-air, .vg-s-yellow .vg-air, .vg-s-green .vg-air { opacity: 0.95; animation: vg-flow var(--vg-air-dur) linear infinite; }
+  .vg-s-red .vg-fan, .vg-s-yellow .vg-fan, .vg-s-green .vg-fan { animation: vg-turn calc(var(--vg-air-dur) * 1.6) linear infinite; }
+  .vg-s-yellow .vg-press, .vg-s-green .vg-press { animation: vg-push 1.5s ease-in infinite; }
+  .vg-s-yellow .vg-glow, .vg-s-green .vg-glow { opacity: 0.9; }
+  .vg-s-red .vg-sheet { animation: vg-lift 0.9s ease-in-out infinite; }
+  .vg-s-red .vg-glow { opacity: 1; animation: vg-blink 0.9s ease-in-out infinite; }
+  .vg-cutting .vg-spin { opacity: 1; animation: vg-blink 0.25s linear infinite; }
+  .vg-carriage, .vg-zaxis { transition: transform 0.5s linear; }
+  @media (prefers-reduced-motion: reduce) {
+    .vg-scene * { animation: none !important; transition: none !important; }
+    .vg-s-load .vg-sheet { transform: translate(-60px, -34px) rotate(-5deg); }
+  }
   .vg-dial { text-align: center; }
-  .vg-dial svg { width: 100%; max-width: 300px; height: auto; display: block; margin: 0 auto; }
+  .vg-dial svg { width: 100%; max-width: 380px; height: auto; display: block; margin: 0 auto; }
   .vg-status { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; padding: 5px 12px; border-radius: 999px; font-weight: 700; font-size: 0.85rem; letter-spacing: 0.04em; border: 1px solid var(--color-border, #3a4652); }
   .vg-dot { width: 10px; height: 10px; border-radius: 50%; background: #7d8a96; }
   .vg-diag { margin-top: 6px; font-size: 0.76rem; line-height: 1.5; color: var(--color-text-secondary, #9aa7b3); text-align: left; border-top: 1px solid var(--color-border, #3a4652); padding-top: 8px; }
@@ -31,6 +113,7 @@
 </style>
 
 <div class="vg-root" id="vg-root">
+  <div class="vg-head"><h3>Vacuum Gauge</h3><button class="vg-btn" id="vg-close" type="button">Close</button></div>
   <div class="vg-grid">
     <div class="vg-dial">
       <svg viewBox="0 0 240 216" role="img" aria-label="Vacuum gauge dial">
@@ -50,7 +133,58 @@
       <div class="vg-diag" id="vg-diag"></div>
     </div>
 
+    <div class="vg-scene vg-s-off" id="vg-scene">
+      <svg viewBox="0 0 640 320" role="img" aria-label="Vacuum table animation">
+        <line x1="20" y1="304" x2="620" y2="304" stroke="currentColor" stroke-width="1.5" opacity="0.35"/>
+        <!-- frame legs -->
+        <rect class="vg-m" x="112" y="238" width="14" height="66"/><rect class="vg-m" x="514" y="238" width="14" height="66"/>
+        <!-- gantry uprights and beam -->
+        <rect class="vg-m" x="80" y="78" width="16" height="160" rx="2"/><rect class="vg-m" x="544" y="78" width="16" height="160" rx="2"/>
+        <rect class="vg-m" x="72" y="70" width="496" height="22" rx="3"/>
+        <!-- air pushing the sheet down -->
+        <g class="vg-press-all">
+          <path class="vg-press" d="M190 160 V180 M184 174 L190 181 L196 174"/>
+          <path class="vg-press" style="animation-delay:.3s" d="M255 160 V180 M249 174 L255 181 L261 174"/>
+          <path class="vg-press" style="animation-delay:.6s" d="M320 160 V180 M314 174 L320 181 L326 174"/>
+          <path class="vg-press" style="animation-delay:.9s" d="M385 160 V180 M379 174 L385 181 L391 174"/>
+          <path class="vg-press" style="animation-delay:1.2s" d="M450 160 V180 M444 174 L450 181 L456 174"/>
+        </g>
+        <!-- vacuum table with holes, plenum, hose, pump -->
+        <rect class="vg-m" x="104" y="200" width="432" height="22" rx="2"/>
+        <g class="vg-m2" opacity="0.55"><rect x="162" y="200" width="6" height="22"/><rect x="214" y="200" width="6" height="22"/><rect x="266" y="200" width="6" height="22"/><rect x="318" y="200" width="6" height="22"/><rect x="370" y="200" width="6" height="22"/><rect x="422" y="200" width="6" height="22"/><rect x="474" y="200" width="6" height="22"/></g>
+        <rect class="vg-m" x="130" y="222" width="380" height="16" rx="2"/>
+        <path d="M321 238 V262 H548" fill="none" stroke="var(--color-text-secondary, #9aa7b3)" stroke-width="11" stroke-linejoin="round" opacity="0.45"/>
+        <rect class="vg-m" x="548" y="232" width="70" height="60" rx="6"/>
+        <circle cx="583" cy="262" r="19" fill="none" stroke="var(--color-text-secondary, #9aa7b3)" stroke-width="1.5"/>
+        <g class="vg-fan" stroke="var(--color-text-secondary, #9aa7b3)" stroke-width="4" stroke-linecap="round"><line x1="583" y1="247" x2="583" y2="277"/><line x1="568" y1="262" x2="598" y2="262"/></g>
+        <!-- air being sucked down and out -->
+        <g>
+          <path class="vg-air" d="M165 202 V230"/><path class="vg-air" d="M217 202 V230"/><path class="vg-air" d="M269 202 V230"/><path class="vg-air" d="M321 202 V230"/><path class="vg-air" d="M373 202 V230"/><path class="vg-air" d="M425 202 V230"/><path class="vg-air" d="M477 202 V230"/>
+          <path class="vg-air" d="M140 230 H314"/><path class="vg-air" d="M500 230 H328"/>
+          <path class="vg-air" d="M321 236 V262 H546"/>
+        </g>
+        <!-- the sheet -->
+        <g class="vg-sheet"><rect x="140" y="188" width="360" height="12" rx="1.5"/><rect class="vg-glow" x="138" y="186" width="364" height="16" rx="3"/></g>
+        <!-- carriage, spindle and bit -->
+        <g class="vg-carriage" id="vg-carriage">
+          <rect class="vg-m" x="298" y="62" width="44" height="52" rx="4"/>
+          <g class="vg-zaxis" id="vg-zaxis">
+            <rect class="vg-m" x="308" y="100" width="24" height="54" rx="3"/>
+            <rect class="vg-m2" x="317" y="154" width="6" height="22"/>
+            <path class="vg-spin" d="M311 168 H316 M324 168 H329" stroke="var(--vg-air)" stroke-width="2" stroke-linecap="round"/>
+          </g>
+        </g>
+      </svg>
+      <div class="vg-steps">
+        <span class="vg-step" id="vg-step1">1 Load the sheet</span>
+        <span class="vg-step" id="vg-step2">2 Pump on</span>
+        <span class="vg-step" id="vg-step3">3 Sheet held</span>
+        <span class="vg-scene-cap"><span id="vg-machine" style="font-weight:400;color:var(--color-text-secondary, #9aa7b3);margin-right:12px"></span><span id="vg-scene-cap"></span></span>
+      </div>
+    </div>
+
     <div class="vg-form">
+      <div class="vg-cols"><div class="vg-sec">
       <h4>Gauge</h4>
       <div class="vg-row vg-wide">
         <label for="vg-device">Gauge address
@@ -69,11 +203,12 @@
       <div class="vg-row">
         <label for="vg-dialdir">Dial direction<small>For the dial here, the mini gauge and the shop displays</small></label>
         <select id="vg-dialdir">
-          <option value="left">0 on the left</option>
-          <option value="right">0 on the right</option>
+          <option value="right">Green on the left</option>
+          <option value="left">Green on the right</option>
         </select>
       </div>
 
+      </div><div class="vg-sec">
       <hr class="vg-sep">
       <h4>Check while a job runs</h4>
       <div class="vg-row">
@@ -115,6 +250,7 @@
         <label for="vg-lift">Raise Z by<small id="vg-lift-info">mm, after the stop. Needs a homed machine; never goes above the top</small></label>
         <input id="vg-lift" type="number" step="1" min="0" max="200">
       </div>
+      </div></div>
 
       <div class="vg-actions">
         <button class="vg-btn vg-primary" id="vg-save" type="button">Save</button>
@@ -174,7 +310,7 @@
       pollMs: DEFAULTS.pollMs,
       greenAt: vac(raw.greenAt, DEFAULTS.greenAt),
       yellowAt: vac(raw.yellowAt, DEFAULTS.yellowAt),
-      dialReverse: raw.dialReverse === true,
+      dialReverse: raw.dialReverse !== false,
       guardMode: raw.guardMode === 'off' || raw.guardMode === 'hold' || raw.guardMode === 'park' || raw.guardMode === 'stop' ? raw.guardMode : 'warn',
       minVac: vac(raw.minVac, DEFAULTS.minVac),
       guardDelaySec: Math.min(30, Math.max(0.5, parseFloat(raw.guardDelaySec) || DEFAULTS.guardDelaySec)),
@@ -340,7 +476,7 @@
       }
 
       if (st === 'dial') {
-        var rev = cfg.dialReverse === true;
+        var rev = cfg.dialReverse !== false;
         var pt = function (f) { var t = (180 + f * 180) * Math.PI / 180; return (70 + 54 * Math.cos(t)).toFixed(2) + ' ' + (70 + 54 * Math.sin(t)).toFixed(2); };
         // f1..f2 along the scale; mirrored when the dial is reversed
         var arc = function (f1, f2) { if (f2 - f1 < 0.004) return ''; return rev ? 'M' + pt(1 - f2) + ' A54 54 0 0 1 ' + pt(1 - f1) : 'M' + pt(f1) + ' A54 54 0 0 1 ' + pt(f2); };
@@ -452,7 +588,7 @@
 
   // Reversed: 0 on the right and the needle turns the other way, like a
   // mechanical vacuum gauge.
-  var dialReverse = false;
+  var dialReverse = true;
   function angle(v) { var f = Math.min(MAXV, Math.max(0, -v)) / MAXV; return dialReverse ? 405 - f * 270 : 135 + f * 270; }
   function pt(a, r) { var t = a * Math.PI / 180; return [CX + r * Math.cos(t), CY + r * Math.sin(t)]; }
   function arc(v1, v2) {
@@ -464,7 +600,7 @@
   }
 
   function drawScale(cfg) {
-    dialReverse = cfg.dialReverse === true;
+    dialReverse = cfg.dialReverse !== false;
     $('vg-arc-red').setAttribute('d', arc(0, cfg.yellowAt));
     $('vg-arc-yellow').setAttribute('d', arc(cfg.yellowAt, cfg.greenAt));
     $('vg-arc-green').setAttribute('d', arc(cfg.greenAt, -MAXV));
@@ -602,6 +738,38 @@
       .catch(function () { say('Could not save'); });
   }
 
+  // The picture follows the live reading: pump off = the sheet is loaded,
+  // vacuum building = air is pulled through the table, green = sheet held.
+  var PUMP_OFF = -2, sceneKey = '';
+  function showScene(reading, ok, z) {
+    var sc = $('vg-scene'); if (!sc) return;
+    var key = !reading ? 'off' : !ok ? 'off' : reading.inHg > PUMP_OFF ? 'load' : z.key;
+    var v = ok ? Math.min(MAXV, Math.max(0, -reading.inHg)) : 0;
+    sc.style.setProperty('--vg-air-dur', (1.5 - 1.1 * v / MAXV).toFixed(2) + 's');
+    if (key === sceneKey) return;
+    sceneKey = key;
+    sc.className = 'vg-scene vg-s-' + key + (sc.className.indexOf('vg-cutting') >= 0 ? ' vg-cutting' : '');
+    sc.style.setProperty('--vg-air', key === 'red' ? '#e5484d' : key === 'yellow' ? '#f5b83d' : '#3fb950');
+    var step = key === 'load' ? 1 : key === 'green' ? 3 : key === 'off' ? 0 : 2;
+    for (var i = 1; i <= 3; i++) $('vg-step' + i).className = 'vg-step' + (i === step ? ' vg-on' : '');
+    $('vg-scene-cap').textContent = !reading ? '' : key === 'off' ? 'No signal from the gauge' : key === 'load' ? 'Pump off' : key === 'green' ? 'Sheet held' : key === 'yellow' ? 'Almost there' : 'Too weak, check for leaks';
+  }
+
+  // The carriage and the spindle follow the real machine: X and Z from the
+  // machine position, and the bit is shown turning only while a job runs.
+  var machineText = '';
+  function showMachine(m) {
+    var sc = $('vg-scene'); if (!sc) return;
+    var x = m && typeof m.x === 'number' ? m.x : 0.5, zf = m && typeof m.z === 'number' ? m.z : 1;
+    $('vg-carriage').style.transform = 'translateX(' + ((x - 0.5) * 330).toFixed(1) + 'px)';
+    $('vg-zaxis').style.transform = 'translateY(' + ((1 - zf) * 12).toFixed(1) + 'px)';
+    var st = m ? String(m.status || '') : '', job = m ? m.job : '';
+    var cutting = job === 'running' && st.indexOf('Hold') !== 0;
+    if (sc.classList) { if (cutting) sc.classList.add('vg-cutting'); else sc.classList.remove('vg-cutting'); }
+    var text = !m ? '' : job === 'running' ? 'Job running' : job === 'paused' ? 'Job paused' : st ? 'Machine: ' + st.split(':')[0] : '';
+    if (text !== machineText) { machineText = text; $('vg-machine').textContent = text; }
+  }
+
   function render(reading, cfg) {
     if (!document.body.contains(root)) return false;   // dialog closed: unsubscribe
     if (reading && reading.guard) {
@@ -614,6 +782,8 @@
     $('vg-dot').style.background = z.color;
     $('vg-state').textContent = reading ? z.label : 'CONNECTING';
     var ok = reading && reading.ok;
+    showScene(reading, ok, z);
+    showMachine(reading && reading.machine);
     $('vg-value').textContent = ok ? reading.inHg.toFixed(1) : '--.-';
     $('vg-kpa').textContent = ok ? (reading.inHg / INHG_PER_KPA).toFixed(1) + ' kPa' : '';
     $('vg-needle').style.transform = 'rotate(' + (angle(ok ? reading.inHg : 0) - 270) + 'deg)';
@@ -674,6 +844,8 @@
       // Wait for the first reading: on ncSender Pro the official panel replaces this.
       if (pinned && window.parent === window) setTimeout(function () { if (!svc.panel && !svc.mini) svc.pin(); }, 1500);
     });
+
+  $('vg-close').addEventListener('click', function () { try { window.postMessage({ type: 'close-plugin-dialog' }, '*'); } catch (e) {} });
 
   $('vg-save').addEventListener('click', function () {
     var cfg = readForm();

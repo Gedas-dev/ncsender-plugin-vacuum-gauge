@@ -38,6 +38,28 @@ function eq(a, b, what) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new
 function ok(c, what) { if (!c) throw new Error(what || 'condition is false'); }
 const BASE = { minVac: -10, guardDelaySec: 1 };
 
+test('machine picture: position is a share of the travel, read-only', () => {
+  const w = world();
+  eq(w.run('vgAxisShare(-600, 1200)'), 0.5, 'negative machine space');
+  eq(w.run('vgAxisShare(300, 1200)'), 0.25, 'positive machine space');
+  eq(w.run('vgAxisShare(-5000, 1200)'), 0, 'clamped');
+  eq(w.run('vgAxisShare(-10, null)'), null, 'no travel known');
+  eq(w.run('vgAxisShare(undefined, 1200)'), null, 'no position known');
+  w.state = { jobStatus: 'running', machineStatus: 'Run', mpos: { x: -300, y: 0, z: -40 } };
+  w.run('pluginContext.getFirmwareSetting = function (n) { return n === 130 ? 1200 : n === 132 ? 160 : null; }');
+  eq(w.run('vgMachine(1e9)'), { status: 'Run', job: 'running', x: 0.75, z: 0.75 });
+  eq(w.sent, [], 'nothing is sent to the machine');
+  eq(w.stops, 0);
+});
+
+test('machine picture: an older ncSender without positions still answers', () => {
+  const w = world();
+  w.state = { jobStatus: null, machineStatus: 'Idle' };
+  eq(w.run('vgMachine(1e9)'), { status: 'Idle', job: '', x: null, z: null });
+  w.run('pluginContext.getServerState = function () { throw new Error("x"); }');
+  eq(w.run('vgMachine(2e9)'), null);
+});
+
 test('the script never calls pluginContext.log (it crashes the packaged app)', () => {
   ok(!/pluginContext\s*\.\s*log\s*\(/.test(SRC));
 });
@@ -56,9 +78,10 @@ test('settings saved by older versions load unchanged', () => {
   eq(d.checkWhen, 'pinned', 'new option stays off for old settings');
   eq(world().cfg(Object.assign({}, old13, { displayCheck: true })).checkWhen, 'display', '1.6.0 setting carries over');
   eq(world().cfg({ checkWhen: 'nonsense' }).checkWhen, 'pinned', 'bad value falls back');
-  eq(d.dialReverse, false, 'dial direction stays normal for old settings');
+  eq(d.dialReverse, true, 'green on the left is the standard');
+  eq(world().cfg({ dialReverse: false }).dialReverse, false, 'a saved green-on-the-right is kept');
   eq(world().cfg({ dialReverse: true }).dialReverse, true, 'reversed dial is kept');
-  eq(world().cfg({ dialReverse: 'yes' }).dialReverse, false, 'only a real true reverses the dial');
+  eq(world().cfg({ dialReverse: 'yes' }).dialReverse, true, 'only a real false turns the dial round');
   for (const v of ['pinned', 'display', 'always', 'auto']) eq(world().cfg({ checkWhen: v }).checkWhen, v, v + ' is kept');
 });
 test('bad settings are replaced by defaults, not passed through', () => {

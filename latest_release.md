@@ -1,9 +1,12 @@
 ## What's Changed
 
-- **Dial direction:** choose "0 on the left" (as before) or "0 on the right", which reads like a mechanical vacuum gauge. It applies to the dial in the plugin window and the mini gauge
-- The shop displays follow it too with their newest firmware (CoreS3 Lite 1.10, Waveshare 1.7), from the plugin if the ncSender address is set on the display, or from a choice on the flasher page
+**Test version (beta).** Please try it and report back before it becomes 1.7.0.
 
-Flasher: https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/
+- **Full-screen window.** The Vacuum Gauge window now fills the screen and arranges itself for the monitor: wide, small, or turned upright (portrait)
+- **Live picture of the vacuum table.** It shows what really happens: pump off shows the sheet being loaded, pump on shows air pulled through the table, green shows the sheet held. The spindle follows the real X and Z position of the machine and turns only while a job runs
+- **Green on the left is now the standard dial.** If you want it the other way, set Dial direction to "Green on the right"
+
+Settings and the vacuum check work as before. The picture only reads the machine; it never sends anything to it.
 
 ### 📦 Install
-Download `community.vacuum-gauge_v1.6.3.zip` below. In ncSender open Plugins → Install from a ZIP file. Do not unzip it.
+Download `community.vacuum-gauge_v1.7.0-beta.1.zip` below. In ncSender open Plugins → Install from a ZIP file. Do not unzip it.

@@ -80,7 +80,8 @@ function buildInitialConfig(raw) {
     yellowAt: yellow,
     // Dial direction: false = 0 on the left (needle turns clockwise as the
     // vacuum rises), true = 0 on the right, like a mechanical vacuum gauge.
-    dialReverse: raw.dialReverse === true,
+    // Green on the left is the standard; only a saved false turns the dial round.
+    dialReverse: raw.dialReverse !== false,
     guardMode: mode,
     minVac: vgVac(raw.minVac, -10),
     guardDelaySec: vgNum(raw.guardDelaySec, 2, 0.5, 30),
@@ -250,6 +251,32 @@ function vgGuardOn() {
   if (!pluginContext.overlay || cfg.pinned) return true;
   if (cfg.checkWhen === 'always') return true;
   return cfg.checkWhen === 'display' && vgDisplaysOn(Date.now()) > 0;
+}
+
+// ---- What the machine is doing, for the picture in the settings window ----
+// Read-only: positions as a share of the travel ($130, $132), the machine
+// status and the job status. Nothing is ever sent to the machine from here.
+function vgAxisShare(pos, travel) {
+  if (typeof pos !== 'number' || !isFinite(pos) || typeof travel !== 'number' || !(travel > 0)) return null;
+  var f = pos <= 0 ? 1 + pos / travel : pos / travel;
+  return Math.round(Math.min(1, Math.max(0, f)) * 1000) / 1000;
+}
+function vgMachine(now) {
+  var st = null;
+  try { st = pluginContext.getServerState(); } catch (e) { st = null; }
+  if (!st) return null;
+  if (!VG.travel || now - VG.travel.at > 30000) {
+    var tx = null, tz = null;
+    try { tx = pluginContext.getFirmwareSetting(130); tz = pluginContext.getFirmwareSetting(132); } catch (e2) { tx = null; tz = null; }
+    VG.travel = { at: now, x: tx, z: tz };
+  }
+  var mp = st.mpos || null;
+  return {
+    status: String(st.machineStatus || ''),
+    job: st.jobStatus ? String(st.jobStatus) : '',
+    x: mp ? vgAxisShare(mp.x, VG.travel.x) : null,
+    z: mp ? vgAxisShare(mp.z, VG.travel.z) : null
+  };
 }
 
 function vgGuard(now) {
@@ -599,6 +626,7 @@ function onRequest(payload) {
       safeZ: vgSafeZNow(now),
       safeZError: VG.safeZ.value === null ? VG.safeZ.error : null
     },
+    machine: vgMachine(now),
     cfg: VG.cfg
   };
 }
