@@ -57,22 +57,28 @@
   .vg-fan { transform-origin: 583px 262px; }
   .vg-spin { opacity: 0; }
   @keyframes vg-flow { from { stroke-dashoffset: 16; } to { stroke-dashoffset: 0; } }
+  /* Pump off or no gauge: the whole story plays as a demo, in blue, so the
+     picture is always alive. Sheet in, air starts, sheet held, again. */
   @keyframes vg-load {
     0% { transform: translate(-230px, -64px) rotate(-7deg); opacity: 0; }
-    10% { opacity: 1; }
-    42% { transform: translate(0px, -26px) rotate(-3deg); opacity: 1; }
-    56% { transform: translate(0px, 0px) rotate(0deg); opacity: 1; }
-    90% { transform: translate(0px, 0px) rotate(0deg); opacity: 1; }
+    6% { opacity: 1; }
+    26% { transform: translate(0px, -26px) rotate(-3deg); opacity: 1; }
+    36% { transform: translate(0px, 0px) rotate(0deg); opacity: 1; }
+    93% { transform: translate(0px, 0px) rotate(0deg); opacity: 1; }
     100% { transform: translate(0px, 0px) rotate(0deg); opacity: 0; }
   }
+  @keyframes vg-demo { 0%, 40% { opacity: 0; } 48%, 90% { opacity: 1; } 97%, 100% { opacity: 0; } }
   @keyframes vg-lift { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-1.6deg); } }
   @keyframes vg-push { 0% { transform: translateY(-7px); opacity: 0; } 40% { opacity: 0.9; } 100% { transform: translateY(3px); opacity: 0; } }
   @keyframes vg-turn { to { transform: rotate(360deg); } }
   @keyframes vg-blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
   .vg-sheet { transform-origin: 140px 200px; }
-  .vg-s-load .vg-sheet { animation: vg-load 6s ease-in-out infinite; }
-  .vg-s-off .vg-sheet { opacity: 0.35; }
-  .vg-s-off svg { opacity: 0.6; }
+  .vg-s-load .vg-sheet, .vg-s-off .vg-sheet { animation: vg-load 10s ease-in-out infinite; }
+  .vg-s-load .vg-airs, .vg-s-off .vg-airs, .vg-s-load .vg-press-all, .vg-s-off .vg-press-all { opacity: 0; animation: vg-demo 10s linear infinite; }
+  .vg-s-load .vg-air, .vg-s-off .vg-air { opacity: 0.95; animation: vg-flow 0.8s linear infinite; }
+  .vg-s-load .vg-press, .vg-s-off .vg-press { animation: vg-push 1.5s ease-in infinite; }
+  .vg-s-load .vg-glow, .vg-s-off .vg-glow { animation: vg-demo 10s linear infinite; }
+  .vg-s-load .vg-fan, .vg-s-off .vg-fan { animation: vg-turn 1.4s linear infinite; }
   .vg-s-red .vg-air, .vg-s-yellow .vg-air, .vg-s-green .vg-air { opacity: 0.95; animation: vg-flow var(--vg-air-dur) linear infinite; }
   .vg-s-red .vg-fan, .vg-s-yellow .vg-fan, .vg-s-green .vg-fan { animation: vg-turn calc(var(--vg-air-dur) * 1.6) linear infinite; }
   .vg-s-yellow .vg-press, .vg-s-green .vg-press { animation: vg-push 1.5s ease-in infinite; }
@@ -83,7 +89,7 @@
   .vg-carriage, .vg-zaxis { transition: transform 0.5s linear; }
   @media (prefers-reduced-motion: reduce) {
     .vg-scene * { animation: none !important; transition: none !important; }
-    .vg-s-load .vg-sheet { transform: translate(-60px, -34px) rotate(-5deg); }
+    .vg-airs, .vg-press-all { opacity: 1 !important; }
   }
   .vg-dial { text-align: center; }
   .vg-dial svg { width: 100%; max-width: 380px; height: auto; display: block; margin: 0 auto; }
@@ -158,7 +164,7 @@
         <circle cx="583" cy="262" r="19" fill="none" stroke="var(--color-text-secondary, #9aa7b3)" stroke-width="1.5"/>
         <g class="vg-fan" stroke="var(--color-text-secondary, #9aa7b3)" stroke-width="4" stroke-linecap="round"><line x1="583" y1="247" x2="583" y2="277"/><line x1="568" y1="262" x2="598" y2="262"/></g>
         <!-- air being sucked down and out -->
-        <g>
+        <g class="vg-airs">
           <path class="vg-air" d="M165 202 V230"/><path class="vg-air" d="M217 202 V230"/><path class="vg-air" d="M269 202 V230"/><path class="vg-air" d="M321 202 V230"/><path class="vg-air" d="M373 202 V230"/><path class="vg-air" d="M425 202 V230"/><path class="vg-air" d="M477 202 V230"/>
           <path class="vg-air" d="M140 230 H314"/><path class="vg-air" d="M500 230 H328"/>
           <path class="vg-air" d="M321 236 V262 H546"/>
@@ -749,10 +755,10 @@
     if (key === sceneKey) return;
     sceneKey = key;
     sc.className = 'vg-scene vg-s-' + key + (sc.className.indexOf('vg-cutting') >= 0 ? ' vg-cutting' : '');
-    sc.style.setProperty('--vg-air', key === 'red' ? '#e5484d' : key === 'yellow' ? '#f5b83d' : '#3fb950');
-    var step = key === 'load' ? 1 : key === 'green' ? 3 : key === 'off' ? 0 : 2;
+    sc.style.setProperty('--vg-air', key === 'red' ? '#e5484d' : key === 'yellow' ? '#f5b83d' : key === 'green' ? '#3fb950' : '#5aa7ff');
+    var step = key === 'load' || key === 'off' ? 0 : key === 'green' ? 3 : 2;
     for (var i = 1; i <= 3; i++) $('vg-step' + i).className = 'vg-step' + (i === step ? ' vg-on' : '');
-    $('vg-scene-cap').textContent = !reading ? '' : key === 'off' ? 'No signal from the gauge' : key === 'load' ? 'Pump off' : key === 'green' ? 'Sheet held' : key === 'yellow' ? 'Almost there' : 'Too weak, check for leaks';
+    $('vg-scene-cap').textContent = !reading ? '' : key === 'off' ? 'No signal from the gauge' : key === 'load' ? 'Pump off: showing how it works' : key === 'green' ? 'Sheet held' : key === 'yellow' ? 'Almost there' : 'Too weak, check for leaks';
   }
 
   // The carriage and the spindle follow the real machine: X and Z from the
