@@ -1,14 +1,14 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.7.0** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
+**Version 1.7.1** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
 
 A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressure sensor on the vacuum line, and a plugin shows the reading inside [ncSender](https://github.com/siganberg/ncSender). If the vacuum drops during a job, it can warn you, pause, or stop the job and raise Z.
 
-![Animation of the Vacuum Gauge window: the full cycle with the pump off, then the pump started and a job running](docs/window-demo.gif)
+![Animation of the Vacuum Gauge window: the full cycle with the pump off, then the pump started and a job running](docs/window-animation.gif)
 
 ![Vacuum Gauge on the ncSender main screen, reading a real vacuum table](docs/main-screen.png)
 
-![Mini gauge styles: Number, Dial, Bar, Slim, Colour block](docs/mini-gauge-styles.png)
+![Mini gauge styles: Number, Dial, Bar, Slim, Colour block](docs/mini-styles.png)
 
 ## Features
 
