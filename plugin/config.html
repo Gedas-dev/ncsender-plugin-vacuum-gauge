@@ -86,11 +86,11 @@
   @keyframes vg-demo-z { 0%, 34% { transform: translateY(0px); } 37%, 68% { transform: translateY(13px); } 71%, 100% { transform: translateY(0px); } }
   @keyframes vg-demo-spin { 0%, 33% { opacity: 0; } 34%, 70% { opacity: 1; } 71%, 100% { opacity: 0; } }
   @keyframes vg-demo-kerf { 0%, 37% { transform: scaleX(0); opacity: 1; } 68%, 97% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
-  @keyframes vg-chip1 { 0%, 13% { border-color: #5aa7ff; color: #fff; } 14%, 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
-  @keyframes vg-chip2 { 0%, 13% { border-color: var(--color-border, #3a4652); color: inherit; } 14%, 21% { border-color: #5aa7ff; color: #fff; } 22%, 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
-  @keyframes vg-chip3 { 0%, 21% { border-color: var(--color-border, #3a4652); color: inherit; } 22%, 30% { border-color: #5aa7ff; color: #fff; } 31%, 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
-  @keyframes vg-chip4 { 0%, 30% { border-color: var(--color-border, #3a4652); color: inherit; } 31%, 73% { border-color: #5aa7ff; color: #fff; } 74%, 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
-  @keyframes vg-chip5 { 0%, 73% { border-color: var(--color-border, #3a4652); color: inherit; } 74%, 99% { border-color: #5aa7ff; color: #fff; } 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
+  @keyframes vg-chip1 { 0%, 13% { border-color: #3fb950; color: #fff; } 14%, 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
+  @keyframes vg-chip2 { 0%, 13% { border-color: var(--color-border, #3a4652); color: inherit; } 14%, 21% { border-color: #3fb950; color: #fff; } 22%, 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
+  @keyframes vg-chip3 { 0%, 21% { border-color: var(--color-border, #3a4652); color: inherit; } 22%, 30% { border-color: #3fb950; color: #fff; } 31%, 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
+  @keyframes vg-chip4 { 0%, 30% { border-color: var(--color-border, #3a4652); color: inherit; } 31%, 73% { border-color: #3fb950; color: #fff; } 74%, 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
+  @keyframes vg-chip5 { 0%, 73% { border-color: var(--color-border, #3a4652); color: inherit; } 74%, 99% { border-color: #3fb950; color: #fff; } 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
   @keyframes vg-lift { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-1.6deg); } }
   @keyframes vg-push { 0% { transform: translateY(-7px); opacity: 0; } 40% { opacity: 0.9; } 100% { transform: translateY(3px); opacity: 0; } }
   @keyframes vg-turn { to { transform: rotate(360deg); } }
@@ -200,7 +200,7 @@
         <rect class="vg-m" x="548" y="232" width="70" height="60" rx="6"/>
         <circle cx="583" cy="262" r="19" fill="none" stroke="var(--color-text-secondary, #9aa7b3)" stroke-width="1.5"/>
         <g class="vg-fan" stroke="var(--color-text-secondary, #9aa7b3)" stroke-width="4" stroke-linecap="round"><line x1="583" y1="247" x2="583" y2="277"/><line x1="568" y1="262" x2="598" y2="262"/></g>
-        <g class="vg-fan2" stroke="#5aa7ff" stroke-width="4" stroke-linecap="round"><line x1="583" y1="247" x2="583" y2="277"/><line x1="568" y1="262" x2="598" y2="262"/></g>
+        <g class="vg-fan2" stroke="#3fb950" stroke-width="4" stroke-linecap="round"><line x1="583" y1="247" x2="583" y2="277"/><line x1="568" y1="262" x2="598" y2="262"/></g>
         <!-- air being sucked down and out -->
         <g class="vg-airs">
           <path class="vg-air" d="M165 202 V230"/><path class="vg-air" d="M217 202 V230"/><path class="vg-air" d="M269 202 V230"/><path class="vg-air" d="M321 202 V230"/><path class="vg-air" d="M373 202 V230"/><path class="vg-air" d="M425 202 V230"/><path class="vg-air" d="M477 202 V230"/>
@@ -799,7 +799,7 @@
     if (key === sceneKey) return;
     sceneKey = key;
     sc.className = 'vg-scene vg-s-' + key + (key === 'load' || key === 'off' ? ' vg-demo' : '') + (sc.className.indexOf('vg-cutting') >= 0 ? ' vg-cutting' : '');
-    sc.style.setProperty('--vg-air', key === 'red' ? '#e5484d' : key === 'yellow' ? '#f5b83d' : key === 'green' ? '#3fb950' : '#5aa7ff');
+    sc.style.setProperty('--vg-air', key === 'red' ? '#e5484d' : key === 'yellow' ? '#f5b83d' : key === 'green' ? '#3fb950' : '#3fb950');
     var step = key === 'load' || key === 'off' ? 0 : key === 'green' ? 3 : 2;
     sceneStep = step; showSteps();
     $('vg-scene-cap').textContent = !reading ? '' : key === 'off' ? 'No signal from the gauge' : key === 'load' ? 'Pump off: showing the full cycle' : key === 'green' ? 'Sheet held' : key === 'yellow' ? 'Almost there' : 'Too weak, check for leaks';
