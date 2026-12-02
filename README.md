@@ -51,6 +51,10 @@ An **M5Stack CoreS3 Lite** or a **Waveshare ESP32-S3-Touch-LCD-5B** (5 inch) sho
 
 ![The display views on the CoreS3 Lite, lying and upright: Dial, Number, Bar, Colour block and the clock](docs/shop-displays.png)
 
+**Sensor on the gauge:** four wires from the ENV unit to the ATOM Lite: white to G21, yellow to G25, red to 5V, black to G.
+
+![Wiring of an M5Stack ENV Pro Unit to the ATOM Lite: white to G21 (SCL), yellow to G25 (SDA), red to 5V, black to G](docs/env-pro-wiring.png)
+
 ## Safety notes
 
 - This is an operator aid, not a safety device.
