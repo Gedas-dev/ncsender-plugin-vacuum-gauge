@@ -1,6 +1,6 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.6.3** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)
+**Version 1.7.0** · [Download the latest release](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)
 
 A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressure sensor on the vacuum line, and a plugin shows the reading inside [ncSender](https://github.com/siganberg/ncSender). If the vacuum drops during a job it can warn you, feed-hold, pause and park Z with the spindle stopped, or stop the job and raise Z to your Safe Z height.
 
@@ -20,6 +20,8 @@ Pin it and it stays on the main screen of every device, also after a restart and
 
 ## New
 
+- **Full-screen window with a live picture:** the gauge window fills the screen on any monitor, landscape or portrait, and shows an animated vacuum table. With the pump off it plays the full cycle: load, pump on, sheet held, cut, unload. With the pump on it shows the real state, and the spindle follows the real X and Z position of the machine.
+- **Start pump / Stop pump button:** shown when the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin is installed with a vacuum pump set up. Stop is locked while a job is running.
 - **Web flasher:** program the gauge from your browser with a USB cable. Type your WiFi on the page; no Arduino needed.
 - **Temperature and humidity:** the shop displays show them when a small sensor is plugged into the display or the gauge.
 - **Shop displays too:** the flasher also programs the M5Stack CoreS3 Lite and the Waveshare 5 inch (ESP32-S3-Touch-LCD-5B) shop displays.
@@ -28,7 +30,7 @@ Pin it and it stays on the main screen of every device, also after a restart and
 - **Pin = check on, unpin = off:** the vacuum check only runs while the mini gauge is pinned, so you can run jobs with other clamping.
 - **Raise Z to Safe Z:** "Stop job + raise Z" goes to the Safe Z height set in ncSender.
 
-**Dial direction.** The dial normally has 0 on the left. Set "Dial direction" to "0 on the right" and it reads like a mechanical vacuum gauge, on the plugin's dial, the mini gauge and the shop displays.
+**Dial direction.** Green is on the left as standard, like a mechanical vacuum gauge. Set "Dial direction" to "Green on the right" to turn it round, on the plugin's dial, the mini gauge and the shop displays. Press Save once so the shop displays follow.
 
 ## Parts
 
