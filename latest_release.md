@@ -9,4 +9,4 @@
 Settings and the vacuum check work as before. The picture only reads the machine; it never sends anything to it.
 
 ### 📦 Install
-Download `community.vacuum-gauge_v1.7.0-beta.2.zip` below. In ncSender open Plugins → Install from a ZIP file. Do not unzip it.
+Download `community.vacuum-gauge_v1.7.0-beta.3.zip` below. In ncSender open Plugins → Install from a ZIP file. Do not unzip it.

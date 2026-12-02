@@ -54,31 +54,57 @@
   .vg-press { fill: none; stroke: var(--vg-air); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
   .vg-sheet rect { fill: #d9b77e; stroke: #8a6a3a; stroke-width: 1.5; }
   .vg-sheet .vg-glow { fill: none; stroke: var(--vg-air); stroke-width: 3; opacity: 0; }
-  .vg-fan { transform-origin: 583px 262px; }
+  .vg-fan, .vg-fan2 { transform-origin: 583px 262px; }
+  .vg-fan2 { opacity: 0; }
   .vg-spin { opacity: 0; }
+  .vg-demo .vg-spin { opacity: 1; }
+  .vg-demo .vg-spinwrap { opacity: 0; }
+  .vg-kerf { fill: #6b4a22; stroke: none !important; transform: scaleX(0); transform-box: fill-box; transform-origin: left center; }
   @keyframes vg-flow { from { stroke-dashoffset: 16; } to { stroke-dashoffset: 0; } }
-  /* Pump off or no gauge: the whole story plays as a demo, in blue, so the
-     picture is always alive. Sheet in, air starts, sheet held, again. */
+  /* Pump off or no gauge: the full cycle plays as a demo, in blue, so the
+     picture is always alive: sheet in, pump on, sheet held, cut, pump off,
+     sheet out. 18 s. */
   @keyframes vg-load {
     0% { transform: translate(-230px, -64px) rotate(-7deg); opacity: 0; }
-    6% { opacity: 1; }
-    26% { transform: translate(0px, -26px) rotate(-3deg); opacity: 1; }
-    36% { transform: translate(0px, 0px) rotate(0deg); opacity: 1; }
-    93% { transform: translate(0px, 0px) rotate(0deg); opacity: 1; }
-    100% { transform: translate(0px, 0px) rotate(0deg); opacity: 0; }
+    2% { opacity: 1; }
+    9% { transform: translate(0px, -26px) rotate(-3deg); }
+    13% { transform: translate(0px, 0px) rotate(0deg); }
+    84% { transform: translate(0px, 0px) rotate(0deg); }
+    89% { transform: translate(20px, -30px) rotate(0deg); opacity: 1; }
+    98% { transform: translate(420px, -40px) rotate(0deg); opacity: 0; }
+    100% { transform: translate(420px, -40px) rotate(0deg); opacity: 0; }
   }
-  @keyframes vg-demo { 0%, 40% { opacity: 0; } 48%, 90% { opacity: 1; } 97%, 100% { opacity: 0; } }
+  @keyframes vg-demo { 0%, 14% { opacity: 0; } 20%, 76% { opacity: 1; } 81%, 100% { opacity: 0; } }
+  @keyframes vg-demo-inv { 0%, 14% { opacity: 1; } 20%, 76% { opacity: 0; } 81%, 100% { opacity: 1; } }
+  @keyframes vg-demo-x { 0%, 28% { transform: translateX(196px); } 34%, 37% { transform: translateX(-165px); } 68%, 71% { transform: translateX(165px); } 75%, 100% { transform: translateX(196px); } }
+  @keyframes vg-demo-z { 0%, 34% { transform: translateY(0px); } 37%, 68% { transform: translateY(13px); } 71%, 100% { transform: translateY(0px); } }
+  @keyframes vg-demo-spin { 0%, 33% { opacity: 0; } 34%, 70% { opacity: 1; } 71%, 100% { opacity: 0; } }
+  @keyframes vg-demo-kerf { 0%, 37% { transform: scaleX(0); opacity: 1; } 68%, 97% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
+  @keyframes vg-chip1 { 0%, 13% { border-color: #5aa7ff; color: #fff; } 14%, 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
+  @keyframes vg-chip2 { 0%, 13% { border-color: var(--color-border, #3a4652); color: inherit; } 14%, 21% { border-color: #5aa7ff; color: #fff; } 22%, 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
+  @keyframes vg-chip3 { 0%, 21% { border-color: var(--color-border, #3a4652); color: inherit; } 22%, 30% { border-color: #5aa7ff; color: #fff; } 31%, 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
+  @keyframes vg-chip4 { 0%, 30% { border-color: var(--color-border, #3a4652); color: inherit; } 31%, 73% { border-color: #5aa7ff; color: #fff; } 74%, 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
+  @keyframes vg-chip5 { 0%, 73% { border-color: var(--color-border, #3a4652); color: inherit; } 74%, 99% { border-color: #5aa7ff; color: #fff; } 100% { border-color: var(--color-border, #3a4652); color: inherit; } }
   @keyframes vg-lift { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-1.6deg); } }
   @keyframes vg-push { 0% { transform: translateY(-7px); opacity: 0; } 40% { opacity: 0.9; } 100% { transform: translateY(3px); opacity: 0; } }
   @keyframes vg-turn { to { transform: rotate(360deg); } }
   @keyframes vg-blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
   .vg-sheet { transform-origin: 140px 200px; }
-  .vg-s-load .vg-sheet, .vg-s-off .vg-sheet { animation: vg-load 10s ease-in-out infinite; }
-  .vg-s-load .vg-airs, .vg-s-off .vg-airs, .vg-s-load .vg-press-all, .vg-s-off .vg-press-all { opacity: 0; animation: vg-demo 10s linear infinite; }
-  .vg-s-load .vg-air, .vg-s-off .vg-air { opacity: 0.95; animation: vg-flow 0.8s linear infinite; }
-  .vg-s-load .vg-press, .vg-s-off .vg-press { animation: vg-push 1.5s ease-in infinite; }
-  .vg-s-load .vg-glow, .vg-s-off .vg-glow { animation: vg-demo 10s linear infinite; }
-  .vg-s-load .vg-fan, .vg-s-off .vg-fan { animation: vg-turn 1.4s linear infinite; }
+  .vg-demo .vg-sheet { animation: vg-load 18s ease-in-out infinite; }
+  .vg-demo .vg-airs, .vg-demo .vg-press-all { opacity: 0; animation: vg-demo 18s linear infinite; }
+  .vg-demo .vg-air { opacity: 0.95; animation: vg-flow 0.8s linear infinite; }
+  .vg-demo .vg-press { animation: vg-push 1.5s ease-in infinite; }
+  .vg-demo .vg-glow { animation: vg-demo 18s linear infinite; }
+  .vg-demo .vg-fan { animation: vg-demo-inv 18s linear infinite; }
+  .vg-demo .vg-fan2 { animation: vg-turn 1.2s linear infinite, vg-demo 18s linear infinite; }
+  .vg-demo .vg-kerf { animation: vg-demo-kerf 18s linear infinite; }
+  .vg-demo:not(.vg-cutting) .vg-carriage { animation: vg-demo-x 18s linear infinite; }
+  .vg-demo:not(.vg-cutting) .vg-zaxis { animation: vg-demo-z 18s linear infinite; }
+  .vg-demo:not(.vg-cutting) .vg-spin { animation: vg-blink 0.25s linear infinite; }
+  .vg-demo:not(.vg-cutting) .vg-spinwrap { animation: vg-demo-spin 18s linear infinite; }
+  .vg-demo #vg-step1 { animation: vg-chip1 18s linear infinite; } .vg-demo #vg-step2 { animation: vg-chip2 18s linear infinite; }
+  .vg-demo #vg-step3 { animation: vg-chip3 18s linear infinite; } .vg-demo #vg-step4 { animation: vg-chip4 18s linear infinite; }
+  .vg-demo #vg-step5 { animation: vg-chip5 18s linear infinite; }
   .vg-s-red .vg-air, .vg-s-yellow .vg-air, .vg-s-green .vg-air { opacity: 0.95; animation: vg-flow var(--vg-air-dur) linear infinite; }
   .vg-s-red .vg-fan, .vg-s-yellow .vg-fan, .vg-s-green .vg-fan { animation: vg-turn calc(var(--vg-air-dur) * 1.6) linear infinite; }
   .vg-s-yellow .vg-press, .vg-s-green .vg-press { animation: vg-push 1.5s ease-in infinite; }
@@ -139,7 +165,7 @@
       <div class="vg-diag" id="vg-diag"></div>
     </div>
 
-    <div class="vg-scene vg-s-off" id="vg-scene">
+    <div class="vg-scene vg-s-off vg-demo" id="vg-scene">
       <svg viewBox="0 0 640 320" role="img" aria-label="Vacuum table animation">
         <line x1="20" y1="304" x2="620" y2="304" stroke="currentColor" stroke-width="1.5" opacity="0.35"/>
         <!-- frame legs -->
@@ -163,6 +189,7 @@
         <rect class="vg-m" x="548" y="232" width="70" height="60" rx="6"/>
         <circle cx="583" cy="262" r="19" fill="none" stroke="var(--color-text-secondary, #9aa7b3)" stroke-width="1.5"/>
         <g class="vg-fan" stroke="var(--color-text-secondary, #9aa7b3)" stroke-width="4" stroke-linecap="round"><line x1="583" y1="247" x2="583" y2="277"/><line x1="568" y1="262" x2="598" y2="262"/></g>
+        <g class="vg-fan2" stroke="#5aa7ff" stroke-width="4" stroke-linecap="round"><line x1="583" y1="247" x2="583" y2="277"/><line x1="568" y1="262" x2="598" y2="262"/></g>
         <!-- air being sucked down and out -->
         <g class="vg-airs">
           <path class="vg-air" d="M165 202 V230"/><path class="vg-air" d="M217 202 V230"/><path class="vg-air" d="M269 202 V230"/><path class="vg-air" d="M321 202 V230"/><path class="vg-air" d="M373 202 V230"/><path class="vg-air" d="M425 202 V230"/><path class="vg-air" d="M477 202 V230"/>
@@ -170,14 +197,14 @@
           <path class="vg-air" d="M321 236 V262 H546"/>
         </g>
         <!-- the sheet -->
-        <g class="vg-sheet"><rect x="140" y="188" width="360" height="12" rx="1.5"/><rect class="vg-glow" x="138" y="186" width="364" height="16" rx="3"/></g>
+        <g class="vg-sheet"><rect x="140" y="188" width="360" height="12" rx="1.5"/><rect class="vg-kerf" x="155" y="188" width="330" height="4"/><rect class="vg-glow" x="138" y="186" width="364" height="16" rx="3"/></g>
         <!-- carriage, spindle and bit -->
         <g class="vg-carriage" id="vg-carriage">
           <rect class="vg-m" x="298" y="62" width="44" height="52" rx="4"/>
           <g class="vg-zaxis" id="vg-zaxis">
             <rect class="vg-m" x="308" y="100" width="24" height="54" rx="3"/>
             <rect class="vg-m2" x="317" y="154" width="6" height="22"/>
-            <path class="vg-spin" d="M311 168 H316 M324 168 H329" stroke="var(--vg-air)" stroke-width="2" stroke-linecap="round"/>
+            <g class="vg-spinwrap"><path class="vg-spin" d="M311 168 H316 M324 168 H329" stroke="var(--vg-air)" stroke-width="2" stroke-linecap="round"/></g>
           </g>
         </g>
       </svg>
@@ -185,6 +212,8 @@
         <span class="vg-step" id="vg-step1">1 Load the sheet</span>
         <span class="vg-step" id="vg-step2">2 Pump on</span>
         <span class="vg-step" id="vg-step3">3 Sheet held</span>
+        <span class="vg-step" id="vg-step4">4 Cut</span>
+        <span class="vg-step" id="vg-step5">5 Unload</span>
         <span class="vg-scene-cap"><span id="vg-machine" style="font-weight:400;color:var(--color-text-secondary, #9aa7b3);margin-right:12px"></span><span id="vg-scene-cap"></span></span>
       </div>
     </div>
@@ -746,7 +775,11 @@
 
   // The picture follows the live reading: pump off = the sheet is loaded,
   // vacuum building = air is pulled through the table, green = sheet held.
-  var PUMP_OFF = -2, sceneKey = '';
+  var PUMP_OFF = -2, sceneKey = '', sceneStep = 0, sceneCut = false;
+  function showSteps() {
+    var on = sceneStep === 3 && sceneCut ? 4 : sceneStep;
+    for (var i = 1; i <= 5; i++) $('vg-step' + i).className = 'vg-step' + (i === on ? ' vg-on' : '');
+  }
   function showScene(reading, ok, z) {
     var sc = $('vg-scene'); if (!sc) return;
     var key = !reading ? 'off' : !ok ? 'off' : reading.inHg > PUMP_OFF ? 'load' : z.key;
@@ -754,11 +787,11 @@
     sc.style.setProperty('--vg-air-dur', (1.5 - 1.1 * v / MAXV).toFixed(2) + 's');
     if (key === sceneKey) return;
     sceneKey = key;
-    sc.className = 'vg-scene vg-s-' + key + (sc.className.indexOf('vg-cutting') >= 0 ? ' vg-cutting' : '');
+    sc.className = 'vg-scene vg-s-' + key + (key === 'load' || key === 'off' ? ' vg-demo' : '') + (sc.className.indexOf('vg-cutting') >= 0 ? ' vg-cutting' : '');
     sc.style.setProperty('--vg-air', key === 'red' ? '#e5484d' : key === 'yellow' ? '#f5b83d' : key === 'green' ? '#3fb950' : '#5aa7ff');
     var step = key === 'load' || key === 'off' ? 0 : key === 'green' ? 3 : 2;
-    for (var i = 1; i <= 3; i++) $('vg-step' + i).className = 'vg-step' + (i === step ? ' vg-on' : '');
-    $('vg-scene-cap').textContent = !reading ? '' : key === 'off' ? 'No signal from the gauge' : key === 'load' ? 'Pump off: showing how it works' : key === 'green' ? 'Sheet held' : key === 'yellow' ? 'Almost there' : 'Too weak, check for leaks';
+    sceneStep = step; showSteps();
+    $('vg-scene-cap').textContent = !reading ? '' : key === 'off' ? 'No signal from the gauge' : key === 'load' ? 'Pump off: showing the full cycle' : key === 'green' ? 'Sheet held' : key === 'yellow' ? 'Almost there' : 'Too weak, check for leaks';
   }
 
   // The carriage and the spindle follow the real machine: X and Z from the
@@ -772,6 +805,7 @@
     var st = m ? String(m.status || '') : '', job = m ? m.job : '';
     var cutting = job === 'running' && st.indexOf('Hold') !== 0;
     if (sc.classList) { if (cutting) sc.classList.add('vg-cutting'); else sc.classList.remove('vg-cutting'); }
+    if (cutting !== sceneCut) { sceneCut = cutting; showSteps(); }
     var text = !m ? '' : job === 'running' ? 'Job running' : job === 'paused' ? 'Job paused' : st ? 'Machine: ' + st.split(':')[0] : '';
     if (text !== machineText) { machineText = text; $('vg-machine').textContent = text; }
   }
