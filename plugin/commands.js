@@ -13,6 +13,7 @@
 
 var VG_INHG_PER_KPA = 0.2953;
 var VG_STALE_MS = 3000;
+var VG_READING_MIN = -32, VG_READING_MAX = 70;   // inHg; outside this the reply is a fault
 var VG_MINI_STYLES = ['number', 'dial', 'bar', 'slim', 'block'];
 // Floating panel box (must match "overlay" in manifest.json) and its base design size.
 var VG_PANEL_W = 320, VG_PANEL_H = 210, VG_PANEL_MIN_W = 140, VG_BASE_W = 230, VG_BASE_H = 150;
@@ -154,13 +155,17 @@ function vgParse(body) {
     else if (unit.indexOf('psi') >= 0) v = v * 2.036;
   }
   if (typeof v !== 'number' || !isFinite(v)) throw new Error('No pressure value in the reply');
+  // A full vacuum is about -30 inHg and the sensor tops out near +60. A value
+  // far outside that is a fault, not a reading: it must never count as
+  // "holding" (or as "lost").
+  if (v < VG_READING_MIN || v > VG_READING_MAX) throw new Error('Reading out of range');
   return {
     inHg: v,
     volts: typeof j.volts === 'number' ? j.volts : null,
     uptimeSec: typeof j.uptimeSec === 'number' ? j.uptimeSec : null,
     rssi: typeof j.rssi === 'number' ? j.rssi : null,
     ip: vgPrivateIp(j.ip),
-    displays: typeof j.displays === 'number' && j.displays > 0 ? Math.floor(j.displays) : 0,
+    displays: typeof j.displays === 'number' && j.displays > 0 ? Math.min(99, Math.floor(j.displays)) : 0,
     displaysKnown: typeof j.displays === 'number',
     fw: typeof j.fw === 'string' ? j.fw.substring(0, 12) : null
   };
@@ -376,8 +381,11 @@ function vgGuard(now) {
       details);
   } else {
     VG.lastAction = 'warn';
+    var held = machine.indexOf('Hold') === 0 || machine.indexOf('Door') === 0;
     pluginContext.showNotice('Vacuum low',
-      'The vacuum is below the minimum while the job is running. The job has not been paused.',
+      held && cfg.guardMode !== 'warn'
+        ? 'The vacuum is below the minimum. The machine is already on hold, so nothing was sent.'
+        : 'The vacuum is below the minimum while the job is running. The job has not been paused.',
       details);
   }
 }
@@ -458,6 +466,8 @@ function vgFinishStop(now, outcome, liftedMm) {
     msg = 'The vacuum dropped below the minimum, so the job was stopped and the spindle was switched off. Z was not moved: it is already at or above the Safe Z height.';
   } else if (outcome === 'nolift') {
     msg = 'The vacuum dropped below the minimum, so the job was stopped and the spindle was switched off. Z was not raised: the machine is at the top of its travel, is not homed, or the raise distance is set to 0.';
+  } else if (outcome === 'newjob') {
+    msg = 'The vacuum dropped below the minimum and the job was stopped. A job was started again before Z could be raised, so Z was not moved.';
   } else if (outcome === 'alarm') {
     msg = 'The vacuum dropped below the minimum and the job was stopped, but the controller is in an alarm state, so Z was not raised. Check the machine before moving it.';
   } else {
@@ -473,11 +483,19 @@ function vgStopStep(now) {
   var machine = String(state && state.machineStatus ? state.machineStatus : '');
   var elapsed = now - seq.startedAt;
 
+  // The raise is only for a machine at rest after the stop. If a job is
+  // running again (started by hand before the sequence ended), nothing more
+  // is sent: no M5 and no move may ever go into a running job.
+  var job = state && state.jobStatus ? String(state.jobStatus) : '';
+  var jobOn = job === 'running' || job === 'paused';
+  if (!jobOn) seq.jobEnded = true;
+  else if (seq.jobEnded) { vgFinishStop(now, 'newjob', 0); return; }
+
   if (machine.indexOf('Alarm') === 0 && elapsed >= VG_STOP_MIN_MS) { vgFinishStop(now, 'alarm', 0); return; }
   if (machine.indexOf('Idle') === 0) { if (!seq.idleSince) seq.idleSince = now; }
   else seq.idleSince = 0;
 
-  if (elapsed >= VG_STOP_MIN_MS && seq.idleSince && now - seq.idleSince >= VG_STOP_IDLE_MS) {
+  if (!jobOn && elapsed >= VG_STOP_MIN_MS && seq.idleSince && now - seq.idleSince >= VG_STOP_IDLE_MS) {
     // Spindle off first; the raise follows on the next tick so the two
     // commands cannot overtake each other.
     if (!seq.m5Sent) { seq.m5Sent = true; pluginContext.sendCommand('M5', 'M5 (Spindle off - vacuum lost)'); return; }
@@ -583,10 +601,13 @@ function onRequest(payload) {
     if (!pluginContext.http) return { ok: false, error: 'Not available on this ncSender version' };
     var target = vgTarget();
     if (!target) return { ok: false, error: 'Gauge address is not valid' };
-    pluginContext.http.request({ url: target.origin + '/api/zero', method: 'POST', timeoutMs: 3000 }, function (res) {
-      VG.lastZero = res && res.ok ? 'ok' : 'failed';
-    });
-    return { ok: true };
+    var asked = false;
+    try {
+      asked = pluginContext.http.request({ url: target.origin + '/api/zero', method: 'POST', timeoutMs: 3000 }, function (res) {
+        VG.lastZero = res && res.ok ? 'ok' : 'failed';
+      }) !== false;
+    } catch (ez) { asked = false; }
+    return asked ? { ok: true } : { ok: false, error: 'Could not reach the gauge' };
   }
   var fresh = VG.lastOkAt > 0 && now - VG.lastOkAt <= VG_STALE_MS;
   return {

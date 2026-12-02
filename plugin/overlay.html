@@ -96,8 +96,11 @@
     if (saving) return;
     saving = true;
     fetch(PLUGIN + '/settings', { cache: 'no-store' })
-      .then(function (res) { return res.ok ? res.json() : {}; })
+      // Never save on top of settings that could not be read: that would
+      // replace them all with defaults.
+      .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
       .then(function (cur) {
+        if (!cur || typeof cur !== 'object') cur = {};   // nothing saved yet
         var next = {}; for (var k in cur) next[k] = cur[k];
         for (var p in patch) next[p] = patch[p];
         return fetch(PLUGIN + '/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });

@@ -60,6 +60,202 @@ test('machine picture: an older ncSender without positions still answers', () =>
   eq(w.run('vgMachine(2e9)'), null);
 });
 
+// A second world for the bug hunt: its own clock, the real timer function
+// (vgTick) and a gauge whose reply can be anything.
+function clockWorld(opt) {
+  opt = opt || {};
+  const w = { now: 1e9, sent: [], notices: [], stops: 0, tick: null, reply: { ok: true, status: 200, body: '{"inHg":-20}' }, polls: 0,
+    state: { machineStatus: 'Run', mpos: { x: -100, z: -40 }, line: 12, jobStatus: 'running' } };
+  const pc = {
+    setInterval(fn) { w.tick = fn; },
+    http: { request(o, cb) {
+      if (o.url.indexOf('safeZHeight') >= 0) { cb({ ok: true, status: 200, body: '{"value":-5}' }); return true; }
+      w.polls++;
+      if (w.reply === 'throw') throw new Error('boom');
+      if (w.reply === 'false') return false;
+      if (w.reply === 'never') return true;
+      cb(typeof w.reply === 'function' ? w.reply() : w.reply); return true;
+    } },
+    sendCommand(c) { w.sent.push(c); }, stopJob() { w.stops++; w.sent.push('STOPJOB'); },
+    showNotice(title, msg, details) { w.notices.push({ title, msg, details }); },
+    getServerState() { return w.state; }, getFirmwareSetting(n) { return n === 41 ? 1 : n === 130 ? 1200 : n === 132 ? 160 : null; },
+    overlay: { set() {}, show() {}, hide() {} }
+  };
+  const ctx = vm.createContext({ pluginContext: pc, Date: { now: () => w.now } });
+  vm.runInContext(SRC, ctx);
+  w.run = (code) => vm.runInContext(code, ctx);
+  w.cfg = (c) => { ctx.__c = c; return w.run('buildInitialConfig(__c)'); };
+  w.pass = (ms) => { for (let t = 0; t < ms; t += 250) { w.now += 250; w.tick(); } };
+  w.status = (payload) => { ctx.__p = payload; return w.run('onRequest(__p)'); };
+  w.cfg(Object.assign({ device: '192.168.1.50', minVac: -10, guardDelaySec: 1, checkWhen: 'always' }, opt.cfg || {}));
+  return w;
+}
+const body = (o) => ({ ok: true, status: 200, body: typeof o === 'string' ? o : JSON.stringify(o) });
+
+test('bug hunt: a job started again during the stop sequence gets no M5 and no move', () => {
+  const w = clockWorld({ cfg: { guardMode: 'stop' } });
+  w.reply = body({ inHg: -3 });
+  w.pass(2500);
+  eq(w.sent, ['STOPJOB'], 'the stop is sent');
+  w.state.jobStatus = 'stopped'; w.state.machineStatus = 'Hold:0';
+  w.pass(500);
+  w.state.jobStatus = 'running'; w.state.machineStatus = 'Idle';    // started again; Idle for a moment
+  w.reply = body({ inHg: -20 });
+  w.pass(30000);
+  eq(w.sent, ['STOPJOB'], 'nothing more is sent into the new job');
+  ok(/started again/.test(w.notices[w.notices.length - 1].msg), 'the notice says why Z was not raised');
+  eq(w.run('VG.seq'), null, 'the sequence is over');
+});
+
+test('bug hunt: a stop that did not end the job never moves Z', () => {
+  const w = clockWorld({ cfg: { guardMode: 'stop' } });
+  w.reply = body({ inHg: -3 });
+  w.pass(2500);
+  w.state.machineStatus = 'Idle';                                    // job still "running"
+  w.pass(30000);
+  eq(w.sent.filter((c) => c !== 'STOPJOB'), [], 'no M5 and no jog while the job counts as running');
+  eq(w.run('VG.seq'), null, 'the sequence gave up');
+});
+
+test('bug hunt: an impossible reading is a fault, not vacuum', () => {
+  const w = clockWorld({ cfg: { guardMode: 'stop' } });
+  for (const v of [-500, -33, 71, 500, 1e9]) {
+    let threw = false; try { w.run('vgParse(\'{"inHg":' + v + '}\')'); } catch (e) { threw = true; }
+    ok(threw, v + ' inHg is refused');
+  }
+  for (const v of [-30, -29.9, 0, 5, 59]) eq(w.run('vgParse(\'{"inHg":' + v + '}\').inHg'), v, v + ' inHg is accepted');
+  w.reply = body({ inHg: 500 });                                     // a broken sensor must not stop the job
+  w.pass(20000);
+  eq(w.sent, [], 'nothing is sent for a faulty reading');
+  eq(w.notices.map((n) => n.title), ['Vacuum gauge offline'], 'it is reported as no reading, once');
+  w.reply = body({ inHg: -500 });                                    // and must not count as holding
+  w.pass(5000);
+  eq(w.status({}).ok, false, 'a faulty "strong" reading is not shown as live');
+});
+
+test('bug hunt: every bad answer from the gauge is survived, and nothing is sent', () => {
+  const replies = [null, undefined, {}, { ok: true }, { ok: true, body: {} }, { ok: true, body: 5 }, { ok: false }, { ok: false, error: {} },
+    { ok: false, status: 401, body: 'Unauthorized' }, { ok: false, status: 500 }, body(''), body('null'), body('[]'), body('"x"'), body('123'), body('true'),
+    body('{'), body('<html>login</html>'), body('{"inHg":"-20"}'), body('{"inHg":null}'), body('{"inHg":1e999}'), body('{"kPa":"x"}'),
+    body('{"value":"a"}'), body('{"inHg":[]}'), body('{"inHg":{}}'), body('x'.repeat(200000)), 'throw', 'false', 'never'];
+  for (const mode of ['warn', 'hold', 'park', 'stop']) {
+    for (const r of replies) {
+      const w = clockWorld({ cfg: { guardMode: mode } });
+      w.reply = r;
+      w.pass(15000);
+      eq(w.sent, [], mode + ' / ' + String(JSON.stringify(r)).slice(0, 40) + ': nothing sent');
+      eq(w.run('VG.guardError || null'), null, mode + ' / ' + String(JSON.stringify(r)).slice(0, 40) + ': no error inside the check');
+      const st = w.status({});
+      eq([st.ok, st.inHg], [false, null], 'no made-up reading');
+      ok(typeof st.error === 'string' && st.error.length > 0, 'the status says what is wrong');
+      ok(w.notices.length <= 1, 'at most one notice');
+    }
+  }
+});
+
+test('bug hunt: odd extra fields in a good answer are cleaned, not passed on', () => {
+  const w = clockWorld({ cfg: { guardMode: 'warn' } });
+  w.reply = body({ inHg: -20, displays: 1e99, ip: '8.8.8.8', fw: 'x'.repeat(500), rssi: 'x', uptimeSec: 'y', volts: [] });
+  w.pass(1000);
+  const st = w.status({});
+  eq([st.ok, st.inHg, st.guard.displays, st.diag.ip, st.diag.rssi, st.volts], [true, -20, 99, null, null, null]);
+  ok(st.guard.gaugeFw.length <= 12, 'firmware text is cut short');
+  w.reply = body({ inHg: -20, displays: '3', ip: 12, fw: {} });
+  w.pass(1000);
+  eq([w.status({}).guard.displays, w.status({}).guard.gaugeFw], [0, null]);
+});
+
+test('bug hunt: any shape of saved settings gives a complete, in-range config', () => {
+  const shapes = [undefined, null, 5, 'text', true, [], [1, 2], {}, { device: 5 }, { device: {} }, { device: '   ' }, { device: 'x'.repeat(5000) },
+    { greenAt: 'abc', yellowAt: {}, minVac: [], guardDelaySec: null, liftMm: 'NaN', miniSize: -1, pollMs: 0 },
+    { greenAt: 1e99, yellowAt: -1e99, minVac: Infinity, guardDelaySec: -5, liftMm: 1e9, miniSize: 1e9, pollMs: 1e9 },
+    { guardMode: 5, checkWhen: {}, raiseTo: 1, miniStyle: [], pinned: 'no', dialReverse: 0, displayCheck: 'yes' },
+    JSON.parse('{"__proto__":{"guardMode":"stop"},"constructor":1}'),
+    { device: '192.168.1.50', greenAt: -15, yellowAt: -8, guardMode: 'hold', minVac: -10, guardDelaySec: 2 },                    // 1.3
+    { device: 'g', guardMode: 'stop', raiseTo: 'distance', liftMm: 25, pinned: false },                                              // 1.4 / 1.5
+    { device: 'g', guardMode: 'warn', displayCheck: true },                                                                         // 1.6.0
+    { device: 'g', checkWhen: 'auto', dialReverse: false }];                                                                        // 1.6.2 / 1.6.3
+  for (const raw of shapes) {
+    const w = clockWorld();
+    const c = w.cfg(raw), what = JSON.stringify(raw === undefined ? 'undefined' : raw).slice(0, 50);
+    ok(typeof c.device === 'string' && c.device.length > 0, what + ': device');
+    for (const k of ['greenAt', 'yellowAt', 'minVac']) ok(typeof c[k] === 'number' && c[k] <= 0 && c[k] >= -30, what + ': ' + k + ' = ' + c[k]);
+    ok(c.greenAt <= c.yellowAt, what + ': green is the stronger vacuum');
+    ok(c.guardDelaySec >= 0.5 && c.guardDelaySec <= 30, what + ': delay');
+    ok(c.liftMm >= 0 && c.liftMm <= 200, what + ': lift');
+    ok(c.pollMs >= 250 && c.pollMs <= 5000, what + ': poll');
+    ok(c.miniSize >= 140 && c.miniSize <= 320, what + ': size');
+    ok(['off', 'warn', 'hold', 'park', 'stop'].indexOf(c.guardMode) >= 0, what + ': mode');
+    ok(['pinned', 'display', 'always', 'auto'].indexOf(c.checkWhen) >= 0, what + ': check');
+    ok(['safez', 'distance'].indexOf(c.raiseTo) >= 0 && typeof c.pinned === 'boolean' && typeof c.dialReverse === 'boolean', what + ': choices');
+    w.reply = body({ inHg: -3 });
+    w.pass(5000);                                                    // and the check runs on it without an error
+    eq(w.run('VG.guardError || null'), null, what + ': runs');
+  }
+  const w2 = clockWorld();
+  eq(w2.cfg(JSON.parse('{"__proto__":{"guardMode":"stop"}}')).guardMode, 'warn', 'a settings file cannot switch the mode on through __proto__');
+  eq(w2.cfg({ device: 'g', guardMode: 'hold', minVac: -10, guardDelaySec: 2 }).checkWhen, 'pinned', 'an old file keeps "Only while pinned"');
+});
+
+test('bug hunt: any request from a window is answered without an error', () => {
+  const w = clockWorld();
+  const payloads = [undefined, null, 5, 'status', true, [], {}, { action: 5 }, { action: {} }, { action: 'nope' }, { action: '__proto__' },
+    { port: 'abc' }, { port: -1 }, { port: 0 }, { port: 99999 }, { port: 8090.7 }, { port: {} }, { action: 'status', port: 8091 }];
+  for (const p of payloads) {
+    const st = w.status(p);
+    ok(st && typeof st.ok === 'boolean' && st.cfg && st.guard && st.diag, JSON.stringify(p) + ': a full status comes back');
+  }
+  eq(w.run('VG.port'), 8091, 'only a real port number is taken');
+  eq(w.sent, [], 'no request sends anything to the machine');
+  for (const bad of ['throw', 'false']) { w.reply = bad; eq(w.status({ action: 'zero' }).ok, false, 'Zero says when it could not be sent'); }
+});
+
+test('bug hunt: ten minutes in every state give one notice, not one per poll', () => {
+  const states = [
+    ['low vacuum, warn', { guardMode: 'warn' }, body({ inHg: -3 }), ['Vacuum low'], []],
+    ['low vacuum, hold', { guardMode: 'hold' }, body({ inHg: -3 }), ['Vacuum low - feed hold sent'], ['!']],
+    ['gauge offline', { guardMode: 'stop' }, { ok: false, error: 'Timed out' }, ['Vacuum gauge offline'], []],
+    ['clamp job in auto', { guardMode: 'stop', checkWhen: 'auto' }, body({ inHg: -0.2 }), ['Vacuum check is off for this job'], []],
+    ['good vacuum', { guardMode: 'stop' }, body({ inHg: -20 }), [], []],
+    ['mode off', { guardMode: 'off' }, body({ inHg: -3 }), [], []]
+  ];
+  for (const [name, cfg, reply, notices, sent] of states) {
+    const w = clockWorld({ cfg });
+    w.reply = reply;
+    w.pass(600000);
+    eq(w.notices.map((n) => n.title), notices, name + ': notices');
+    eq(w.sent, sent, name + ': commands');
+    ok(w.polls <= 600000 / 500 + 2, name + ': the gauge is asked at most twice a second (' + w.polls + ')');
+    eq(w.run('VG.guardError || null'), null, name + ': no error');
+  }
+});
+
+test('bug hunt: losing and regaining the gauge resets what is shown', () => {
+  const w = clockWorld({ cfg: { guardMode: 'warn' } });
+  w.reply = body({ inHg: -20, displays: 2, uptimeSec: 500, rssi: -50 });
+  w.pass(2000);
+  eq(w.status({}).guard.displays, 2);
+  w.reply = { ok: false, error: 'Timed out' };
+  w.pass(40000);
+  let st = w.status({});
+  eq([st.ok, st.inHg, st.guard.displays, st.diag.dropouts], [false, null, 0, 1], 'stale values are not shown as live');
+  w.reply = body({ inHg: -20, displays: 0, uptimeSec: 3, rssi: -50 });   // the gauge came back after a restart
+  w.pass(2000);
+  st = w.status({});
+  eq([st.ok, st.inHg, st.diag.restarts, st.diag.dropouts, st.error], [true, -20, 1, 1, null]);
+});
+
+test('bug hunt: hold and park say so when the machine is already on hold', () => {
+  for (const mode of ['hold', 'park']) {
+    const w = clockWorld({ cfg: { guardMode: mode } });
+    w.state.machineStatus = 'Hold:0';
+    w.reply = body({ inHg: -3 });
+    w.pass(3000);
+    eq(w.sent, [], mode + ': nothing is sent to a machine already on hold');
+    ok(/already on hold/.test(w.notices[0].msg), mode + ': the notice does not claim the job is running free');
+  }
+});
+
 test('the script never calls pluginContext.log (it crashes the packaged app)', () => {
   ok(!/pluginContext\s*\.\s*log\s*\(/.test(SRC));
 });

@@ -11,10 +11,11 @@
   .vg-head { display: none; }
   .vg-grid { display: grid; grid-template-columns: minmax(220px, 36%) 1fr; grid-template-areas: "scene scene" "dial form"; gap: 22px; align-items: start; padding: 18px 20px 20px; }
   .vg-dial { grid-area: dial; } .vg-scene { grid-area: scene; } .vg-form { grid-area: form; }
-  .vg-cols { display: grid; grid-template-columns: 1fr; }
+  .vg-cols { display: grid; grid-template-columns: minmax(0, 1fr); }
   .vg-scene svg { display: block; width: 100%; height: auto; max-height: 40vh; }
 
-  .plugin-dialog-container .vg-root { width: calc(100vw - 48px); height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; background: var(--color-surface, #18222b); }
+  /* ncSender's dialog is never narrower than 320 px, so neither is this. */
+  .plugin-dialog-container .vg-root { width: max(calc(100vw - 48px), min(320px, 100vw)); height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; background: var(--color-surface, #18222b); }
   .plugin-dialog-container .vg-head { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--color-border, #3a4652); background: var(--color-surface-muted, #1c252e); flex-shrink: 0; }
   .vg-head h3 { margin: 0; font-size: 1.15rem; font-weight: 700; flex: 1; }
   /* Landscape: dial, picture, settings side by side, all the height used */
@@ -40,14 +41,32 @@
     .plugin-dialog-container .vg-grid > * { margin-bottom: 18px; overflow: visible; }
     .plugin-dialog-container .vg-scene svg { height: auto; max-height: 34vh; flex: none; }
   }
+  /* Small landscape touch screen (800 x 480): three narrow columns, not stacked */
+  @media (max-width: 820px) and (min-width: 641px) and (orientation: landscape) {
+    .plugin-dialog-container .vg-grid { grid-template-columns: 140px minmax(0, 1fr) 300px; grid-template-rows: minmax(0, 1fr); grid-template-areas: "dial scene form"; gap: 12px; }
+    .plugin-dialog-container .vg-row { grid-template-columns: minmax(0, 1fr) 152px; }
+    .plugin-dialog-container .vg-pump .vg-btn { min-width: 0; padding: 7px 10px; }
+    .plugin-dialog-container .vg-root select { font-size: 0.8rem; padding: 6px 4px; }
+    .plugin-dialog-container .vg-steps { font-size: 0.7rem; gap: 4px; }
+    .plugin-dialog-container .vg-step { padding: 2px 6px; }
+  }
+  /* Very narrow phone: each setting's control goes under its label */
+  @media (max-width: 480px) {
+    .vg-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .plugin-dialog-container .vg-grid > * { min-width: 0; max-width: 100%; }
+    .plugin-dialog-container .vg-root { min-width: 0; }
+    .vg-root .vg-actions select, .vg-root .vg-size { width: 100%; }
+    .vg-root .vg-size input { flex: 1; width: auto; }
+  }
   @media (max-height: 640px) { .plugin-dialog-container .vg-head { padding: 7px 14px; } .plugin-dialog-container .vg-grid { padding: 10px 14px; gap: 14px; } }
 
   /* ---- animated table: load the sheet, pump on, sheet held ---- */
   .vg-scene { min-width: 0; border: 1px solid var(--color-border, #3a4652); border-radius: var(--radius-medium, 10px); background: var(--color-surface-muted, #1c252e); padding: 10px 12px 12px; --vg-air: #3fb950; --vg-air-dur: 0.7s; }
   .vg-pump { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; font-size: 0.9rem; }
   .vg-pump[hidden] { display: none; }
-  .vg-pump .vg-msg { flex: 1; min-width: 0; }
-  .vg-pump .vg-btn { min-width: 132px; padding: 10px 16px; }
+  /* state on the left, button on the right, any message on its own line below */
+  .vg-pump .vg-msg { order: 3; flex: 1 1 100%; min-width: 0; }
+  .vg-pump .vg-btn { min-width: 132px; padding: 10px 16px; margin-left: auto; }
   .vg-pump .vg-btn.vg-stop { background: #e5484d; border-color: #e5484d; color: #fff; }
   .vg-pump .vg-btn:disabled { opacity: 0.45; cursor: default; }
   .vg-steps { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; font-size: 0.8rem; color: var(--color-text-secondary, #9aa7b3); }
@@ -359,7 +378,7 @@
       dialReverse: raw.dialReverse !== false,
       guardMode: raw.guardMode === 'off' || raw.guardMode === 'hold' || raw.guardMode === 'park' || raw.guardMode === 'stop' ? raw.guardMode : 'warn',
       minVac: vac(raw.minVac, DEFAULTS.minVac),
-      guardDelaySec: Math.min(30, Math.max(0.5, parseFloat(raw.guardDelaySec) || DEFAULTS.guardDelaySec)),
+      guardDelaySec: (function (n) { return isFinite(n) ? Math.min(30, Math.max(0.5, n)) : DEFAULTS.guardDelaySec; })(parseFloat(raw.guardDelaySec)),
       miniStyle: MINI_STYLES.indexOf(raw.miniStyle) >= 0 ? raw.miniStyle : null,
       miniSize: (function (n) { return isFinite(n) ? Math.min(320, Math.max(140, Math.round(n))) : DEFAULTS.miniSize; })(parseFloat(raw.miniSize)),
       pinned: raw.pinned !== false,
@@ -395,7 +414,7 @@
   }
 
   function zoneOf(reading, cfg) {
-    if (!reading || !reading.ok) return { key: 'off', label: 'NO SIGNAL', color: '#7d8a96' };
+    if (!reading || !reading.ok || typeof reading.inHg !== 'number' || !isFinite(reading.inHg)) return { key: 'off', label: 'NO SIGNAL', color: '#7d8a96' };
     if (reading.inHg <= cfg.greenAt) return { key: 'green', label: 'HOLDING', color: '#3fb950' };
     if (reading.inHg <= cfg.yellowAt) return { key: 'yellow', label: 'MARGINAL', color: '#f5b83d' };
     return { key: 'red', label: 'TOO WEAK', color: '#e5484d' };
@@ -409,7 +428,7 @@
 
     svc.emit = function () {
       svc.listeners = svc.listeners.filter(function (fn) {
-        try { return fn(svc.reading, svc.cfg) !== false; } catch (e) { return false; }
+        try { return fn(svc.reading, svc.cfg) !== false; } catch (e) { return true; }
       });
       if (svc.mini) svc.renderMini();
       if (!svc.listeners.length && !svc.mini) svc.stop();
@@ -502,7 +521,7 @@
 
     svc.renderMini = function () {
       var el = svc.mini, r = svc.reading, cfg = svc.cfg, z = zoneOf(r, cfg), st = svc.miniStyle;
-      var ok = r && r.ok, q = function (k) { return el.querySelector('[data-vg=' + k + ']'); };
+      var ok = z.key !== 'off', q = function (k) { return el.querySelector('[data-vg=' + k + ']'); };
       var frac = function (v) { return Math.min(30, Math.max(0, -v)) / 30; };
       q('label').textContent = z.label;
       q('value').textContent = ok ? r.inHg.toFixed(1) : '--.-';
@@ -715,7 +734,7 @@
       : 'mm, after the stop. Needs a homed machine; never goes above the top';
     // With the floating panel, the check only runs while the mini gauge is pinned.
     // With the floating panel, when the check runs follows "Check the vacuum".
-    var when = svc.cfg.checkWhen || 'pinned';
+    var when = $('vg-displays').value || svc.cfg.checkWhen || 'pinned';
     var unpinned = svc.panel && svc.cfg.pinned === false && m !== 'off';
     var byDisplay = unpinned && when === 'display' && displaysOn > 0;
     var unpinnedOff = unpinned && when !== 'always' && when !== 'auto' && !byDisplay;
@@ -728,7 +747,7 @@
       ? 'The mini gauge is not pinned, but a shop display is on, so the vacuum check is ON. ' + (MODE_NOTES[m] || '')
       : unpinnedOff
       ? (oldGauge
-          ? 'The vacuum check is OFF. The gauge cannot tell if a display is on: its firmware is too old. Update the gauge (the ATOM) to firmware 1.8 with the web flasher, or choose "Always".'
+          ? 'The vacuum check is OFF. The gauge cannot tell if a display is on: its firmware is too old. Update the gauge (the ATOM) to firmware 1.8 or newer with the web flasher, or choose "Always".'
           : when === 'display'
           ? 'The mini gauge is not pinned and no shop display is on, so the vacuum check is OFF and jobs run without it.'
           : 'The mini gauge is not pinned, so the vacuum check is OFF and jobs run without it. Pin the mini gauge to turn the check on.')
@@ -738,7 +757,7 @@
     $('vg-displays-info').textContent = chosen === 'always' ? 'Every job is checked, pinned or not'
       : chosen === 'auto' ? 'Pump on: checked. Pump off (clamps): not checked'
       : chosen === 'pinned' ? 'Unpin the mini gauge to cut without the check'
-      : displaysKnown === false && svc.reading && svc.reading.ok ? 'Needs gauge firmware 1.8 on the ATOM' + (gaugeFw ? ' (it has ' + gaugeFw + ')' : '')
+      : displaysKnown === false && svc.reading && svc.reading.ok ? 'Needs gauge firmware 1.8 or newer on the ATOM' + (gaugeFw ? ' (it has ' + gaugeFw + ')' : '')
       : displaysOn > 0 ? 'Shop displays on now: ' + displaysOn
       : 'No shop display is on now';
     $('vg-mode-note').textContent = note;
@@ -771,17 +790,36 @@
     return html + (hint ? '<span class="vg-hint">' + hint + '</span>' : '');
   }
 
-  function say(text) { $('vg-msg').textContent = text || ''; }
+  // A message stays until the next one; 'ms' clears it after a while, but
+  // only if no newer message has come since.
+  var sayNo = 0;
+  function say(text, ms) {
+    var no = ++sayNo;
+    $('vg-msg').textContent = text || '';
+    if (ms) setTimeout(function () { if (no === sayNo && document.body.contains(root)) $('vg-msg').textContent = ''; }, ms);
+  }
 
   // Save one or more mini gauge settings straight away (pin, style, size).
+  // The saved settings are read first and only these fields are changed, so
+  // a window that has been open for a while never puts old values back over
+  // what another screen saved. If they cannot be read, nothing is saved.
+  var settingsLoaded = false;
   function savePanel(patch, okText) {
+    if (!settingsLoaded) { say('Settings not loaded yet. Nothing was saved.'); return Promise.resolve(false); }
     var next = {}; for (var k in svc.cfg) next[k] = svc.cfg[k];
     for (var p in patch) next[p] = patch[p];
     svc.cfg = next;
-    return fetch(apiBase() + '/api/plugins/' + PLUGIN_ID + '/settings', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next)
-    }).then(function (res) { say(res.ok ? okText : 'Could not save'); })
-      .catch(function () { say('Could not save'); });
+    var url = apiBase() + '/api/plugins/' + PLUGIN_ID + '/settings';
+    return fetch(url, { cache: 'no-store' })
+      .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+      .then(function (cur) {
+        var out = {}, k2;
+        if (cur && typeof cur === 'object') for (k2 in cur) out[k2] = cur[k2];
+        for (k2 in patch) out[k2] = patch[k2];
+        return fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) });
+      })
+      .then(function (res) { say(res.ok ? okText : 'Could not save', 4000); return res.ok; })
+      .catch(function () { say('Could not save', 4000); return false; });
   }
 
   // The picture follows the live reading: pump off = the sheet is loaded,
@@ -890,7 +928,7 @@
     var z = zoneOf(reading, cfg);
     $('vg-dot').style.background = z.color;
     $('vg-state').textContent = reading ? z.label : 'CONNECTING';
-    var ok = reading && reading.ok;
+    var ok = !!(reading && reading.ok && typeof reading.inHg === 'number' && isFinite(reading.inHg));
     showScene(reading, ok, z);
     showMachine(reading && reading.machine);
     $('vg-value').textContent = ok ? reading.inHg.toFixed(1) : '--.-';
@@ -932,6 +970,7 @@
     if (panel && svc.shownPinned !== isPinned) { svc.shownPinned = isPinned; showLift(); }
     $('vg-pin').textContent = isPinned ? 'Unpin mini gauge' : 'Pin mini gauge';
     if (document.activeElement !== $('vg-style')) $('vg-style').value = svc.miniStyle;
+    if (panel && reading.cfg && isFinite(reading.cfg.miniSize) && document.activeElement !== $('vg-size')) svc.cfg.miniSize = reading.cfg.miniSize;
     if (document.activeElement !== $('vg-size')) $('vg-size').value = svc.cfg.miniSize;
     return true;
   }
@@ -939,24 +978,47 @@
   drawScale(svc.cfg);
   fillForm(svc.cfg);
 
-  fetch(apiBase() + '/api/plugins/' + PLUGIN_ID + '/settings')
-    .then(function (res) { return res.ok ? res.json() : {}; })
-    .catch(function () { return {}; })
-    .then(function (raw) {
-      svc.cfg = normalize(raw);
-      if (svc.cfg.miniStyle) svc.miniStyle = svc.cfg.miniStyle; else svc.cfg.miniStyle = svc.miniStyle;
-      if (raw.miniSize === undefined) { try { var ls = parseInt(localStorage.getItem('vacuumGaugeMiniSize'), 10); if (ls >= 140 && ls <= 320) svc.cfg.miniSize = ls; } catch (e) {} }
-      if (document.body.contains(root)) { drawScale(svc.cfg); fillForm(svc.cfg); }
-      svc.subscribe(render);
-      var pinned = false;
-      try { pinned = localStorage.getItem('vacuumGaugeMiniPinned') === '1'; } catch (e) {}
-      // Wait for the first reading: on ncSender Pro the official panel replaces this.
-      if (pinned && window.parent === window) setTimeout(function () { if (!svc.panel && !svc.mini) svc.pin(); }, 1500);
-    });
+  // Read the saved settings. Until that has worked, the form shows defaults
+  // and nothing can be saved, so a failed read can never replace the user's
+  // settings with defaults. It is tried again every 2 seconds.
+  var started = false;
+  function loadSettings() {
+    fetch(apiBase() + '/api/plugins/' + PLUGIN_ID + '/settings', { cache: 'no-store' })
+      .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+      .then(function (raw) {
+        raw = raw && typeof raw === 'object' ? raw : {};
+        settingsLoaded = true;
+        svc.cfg = normalize(raw);
+        if (svc.cfg.miniStyle) svc.miniStyle = svc.cfg.miniStyle; else svc.cfg.miniStyle = svc.miniStyle;
+        if (raw.miniSize === undefined) { try { var ls = parseInt(localStorage.getItem('vacuumGaugeMiniSize'), 10); if (ls >= 140 && ls <= 320) svc.cfg.miniSize = ls; } catch (e) {} }
+        if (!document.body.contains(root)) return;
+        drawScale(svc.cfg); fillForm(svc.cfg);
+        $('vg-save').disabled = false;
+        var shown = $('vg-msg').textContent;
+        if (shown.indexOf('Cannot read') === 0 || shown.indexOf('Settings not loaded') === 0) say('');
+      })
+      .catch(function () {
+        if (!document.body.contains(root)) return;
+        $('vg-save').disabled = true;
+        say('Cannot read the settings from ncSender. Trying again...');
+        setTimeout(function () { if (document.body.contains(root) && !settingsLoaded) loadSettings(); }, 2000);
+      })
+      .then(function () {
+        if (started) return;
+        started = true;
+        svc.subscribe(render);
+        var pinned = false;
+        try { pinned = localStorage.getItem('vacuumGaugeMiniPinned') === '1'; } catch (e) {}
+        // Wait for the first reading: on ncSender Pro the official panel replaces this.
+        if (pinned && window.parent === window) setTimeout(function () { if (!svc.panel && !svc.mini) svc.pin(); }, 1500);
+      });
+  }
+  loadSettings();
 
   $('vg-close').addEventListener('click', function () { try { window.postMessage({ type: 'close-plugin-dialog' }, '*'); } catch (e) {} });
 
   $('vg-save').addEventListener('click', function () {
+    if (!settingsLoaded) { say('Settings not loaded yet. Nothing was saved.'); return; }
     var cfg = readForm();
     say('Saving...');
     fetch(apiBase() + '/api/plugins/' + PLUGIN_ID + '/settings', {
@@ -966,17 +1028,20 @@
       svc.cfg = cfg;
       drawScale(cfg);
       fillForm(cfg);
-      say('Saved');
-      setTimeout(function () { if (document.body.contains(root)) say(''); }, 2500);
+      say('Saved', 2500);
     }).catch(function () { say('Could not save the settings'); });
   });
 
   $('vg-pin').addEventListener('click', function () {
     if (svc.panel) {
       var pin = svc.cfg.pinned === false;
-      var checks = svc.cfg.guardMode !== 'off';
-      savePanel({ pinned: pin }, pin ? (checks ? 'Pinned: vacuum check on' : 'Pinned') : (checks ? 'Unpinned: vacuum check off' : 'Unpinned'));
-      $('vg-pin').textContent = pin ? 'Unpin mini gauge' : 'Pin mini gauge';
+      var checks = svc.cfg.guardMode !== 'off', when = svc.cfg.checkWhen || 'pinned';
+      // Unpinning only switches the check off in "Only while pinned" (and in
+      // "Pinned or display on" when no display is on).
+      var offNow = when === 'pinned' || (when === 'display' && !(displaysOn > 0));
+      savePanel({ pinned: pin }, !checks ? (pin ? 'Pinned' : 'Unpinned')
+        : pin ? (when === 'auto' ? 'Pinned' : 'Pinned: vacuum check on')
+        : offNow ? 'Unpinned: vacuum check off' : 'Unpinned: the vacuum check stays as set');
       return;
     }
     if (svc.mini) svc.unpin(); else svc.pin();
