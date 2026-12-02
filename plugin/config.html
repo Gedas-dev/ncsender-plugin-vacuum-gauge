@@ -810,10 +810,10 @@
   // ---- Vacuum pump button --------------------------------------------------
   // The pump is switched by the "Shelly Dust & Vacuum" plugin, which owns the
   // relay and its settings. This window only asks that plugin, and only when
-  // the user presses the button. Start is one press. Stop needs a second
-  // press, and is refused while a job is running or paused.
+  // the user presses the button: one press to start, one press to stop. Stop
+  // is refused while a job is running or paused.
   var SHELLY_ID = 'com.community.shellydustextractor';
-  var pump = { known: false, on: false, reachable: true, busy: false, armedUntil: 0, job: '', note: '', noteUntil: 0 };
+  var pump = { known: false, on: false, reachable: true, busy: false, job: '', note: '', noteUntil: 0 };
   function pumpAsk(body) {
     return fetch(apiBase() + '/api/plugins/' + SHELLY_ID + '/request', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
@@ -834,10 +834,10 @@
     box.hidden = !pump.known;
     if (!pump.known) return;
     var now = Date.now(), jobOn = pump.job === 'running' || pump.job === 'paused';
-    var armed = pump.armedUntil > now, btn = $('vg-pump-btn');
+    var btn = $('vg-pump-btn');
     $('vg-pump-dot').style.background = !pump.reachable ? '#7d8a96' : pump.on ? '#3fb950' : '#e5484d';
     $('vg-pump-state').textContent = !pump.reachable ? 'Vacuum pump: no reply from the Shelly' : pump.on ? 'Vacuum pump: ON' : 'Vacuum pump: OFF';
-    btn.textContent = !pump.on ? 'Start pump' : armed ? 'Press again to stop' : 'Stop pump';
+    btn.textContent = pump.on ? 'Stop pump' : 'Start pump';
     btn.className = 'vg-btn ' + (pump.on ? 'vg-stop' : 'vg-primary');
     btn.disabled = pump.busy || !pump.reachable || (pump.on && jobOn);
     $('vg-pump-msg').textContent = pump.noteUntil > now ? pump.note : pump.on && jobOn ? 'A job is running, so the pump cannot be stopped here.' : '';
@@ -848,10 +848,9 @@
     var now = Date.now();
     if (pump.on) {
       if (pump.job === 'running' || pump.job === 'paused') { pumpShow(); return; }
-      if (pump.armedUntil <= now) { pump.armedUntil = now + 3000; pumpShow(); setTimeout(pumpShow, 3100); return; }
     }
     var want = pump.on ? 'off' : 'on';
-    pump.armedUntil = 0; pump.busy = true; pumpShow();
+    pump.busy = true; pumpShow();
     pumpAsk({ action: want, device: 'pump' }).then(function () {
       pump.busy = false;
       pumpSay(want === 'on' ? 'Start sent' : 'Stop sent');
