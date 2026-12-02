@@ -8,6 +8,8 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 
 ![Vacuum Gauge on the ncSender main screen, reading a real vacuum table](docs/main-screen.png)
 
+![Mini gauge styles: Number, Dial, Bar, Slim, Colour block](docs/mini-gauge-styles.png)
+
 ## Features
 
 - **Full-screen window** with a live picture of the vacuum table. It fits any monitor, landscape or portrait.
