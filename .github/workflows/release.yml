@@ -99,7 +99,10 @@ jobs:
           SUBTITLE="$(grep -m1 '^- ' latest_release.md | sed -E 's/^- //; s/\*\*//g; s/[:.] .*$//; s/[:.]$//' | cut -c1-120)"
           DESC="A new version of the $NAME plugin is now available."
           [ -n "$SUBTITLE" ] && DESC="$SUBTITLE. $DESC"
-          jq -n --arg title "🔌 $NAME $TAG Released!" --arg desc "$DESC" --arg url "$URL" \
+          # The animation of this version (docs/window-animation.gif at the tag) is shown in the post.
+          GIF="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TAG/docs/window-animation.gif"
+          jq -n --arg title "🔌 $NAME $TAG Released!" --arg desc "$DESC" --arg url "$URL" --arg gif "$GIF" \
             '{embeds: [{title: $title, description: $desc, url: $url, color: 1941124,
+              image: {url: $gif},
               fields: [{name: "Download", value: "[View Release](\($url))"}]}]}' |
             curl -fsS -H "Content-Type: application/json" -d @- "$DISCORD_WEBHOOK_URL"

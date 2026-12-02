@@ -10,3 +10,5 @@
 - **Small screens**: the window now fits an 800 x 480 touch screen and narrow phones, and the pump message no longer squeezes the picture.
 - **Hints**: the note under Check the vacuum now follows what is chosen in the form.
 - **Zero sensor**: it now says when the request could not be sent.
+
+![The Vacuum Gauge window in version 1.7.2](https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-vacuum-gauge/v1.7.2/docs/window-animation.gif)
