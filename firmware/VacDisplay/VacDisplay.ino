@@ -44,7 +44,7 @@
 #include <esp_partition.h>
 #include <time.h>
 
-#define FW_VERSION "1.10"
+#define FW_VERSION "1.11"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
@@ -99,6 +99,9 @@ String lastError = "Connecting to WiFi";
 String wifiSsid, wifiPass, gaugeHost, ncHost, timeZone;
 unsigned long pumpOffSince = 0;    // when the vacuum went off; 0 = it is on
 bool useFahrenheit = false;
+// Added to the measured temperature (degrees C), set on the flasher page.
+// A sensor close to warm electronics reads a few degrees too high.
+float tempFix = 0;
 // Dial direction. false: 0 on the left, the needle turns clockwise as the
 // vacuum rises. true: 0 on the right, like a mechanical vacuum gauge.
 bool dialReverse = false;
@@ -450,10 +453,25 @@ void dialArcs(Canvas& c, int cx, int cy, int rIn, int rOut) {
 
 // What to show: this display's own sensor if one is plugged in, otherwise
 // the values the gauge sends (when a sensor is plugged into the gauge).
-bool climateNow(float& tempC, float& humidity) {
+bool climateRaw(float& tempC, float& humidity) {
   if (climateKind != CLIMATE_NONE && !isnan(climateTempC)) { tempC = climateTempC; humidity = climateHumidity; return true; }
   if (gaugeClimate && fresh()) { tempC = gaugeTempC; humidity = gaugeHumidity; return true; }
   return false;
+}
+// The reading with the correction from the flasher page. The humidity is
+// moved with it (Magnus formula): the same air is drier when it is warmer.
+bool climateNow(float& tempC, float& humidity) {
+  if (!climateRaw(tempC, humidity)) return false;
+  if (tempFix != 0) {
+    float fixed = tempC + tempFix;
+    float was = expf(17.62f * tempC / (243.12f + tempC));
+    float is = expf(17.62f * fixed / (243.12f + fixed));
+    humidity = humidity * was / is;
+    if (humidity < 0) humidity = 0;
+    if (humidity > 100) humidity = 100;
+    tempC = fixed;
+  }
+  return true;
 }
 String tempText(float tempC) {
   return useFahrenheit ? String(tempC * 9.0f / 5.0f + 32.0f, 0) : String(tempC, 1);
@@ -896,7 +914,7 @@ void message(const char* line1, const String& line2) {
 //   "VDCFG3\0\0"  8 bytes
 //   id             4 bytes, a random number, new for every flash
 //   6 texts        WiFi name, password, gauge address, ncSender address,
-//                  time zone, options ("F" = Fahrenheit, "R" = dial with 0 on
+//                  time zone, options ("F" = Fahrenheit, "T-5.5" = temperature correction, "R" = dial with 0 on
 //                  the right): 1 length byte + the text
 //   checksum       4 bytes, CRC-32 of everything before it
 // It is copied into the saved settings once per id.
@@ -947,6 +965,9 @@ void importFlashedSettings() {
   prefs.putString("tz", texts[4]);
   prefs.putBool("fahrenheit", texts[5].indexOf('F') >= 0);
   prefs.putBool("dialrev", texts[5].indexOf('R') >= 0);
+  int tAt = texts[5].indexOf('T');                 // "T-5.5" = temperature correction
+  float fix = tAt >= 0 ? texts[5].substring(tAt + 1).toFloat() : 0;
+  prefs.putFloat("tempfix", fix >= -20 && fix <= 20 ? fix : 0);
   prefs.putUInt("cfgid", id);
   prefs.putBool("cfgset", true);
 }
@@ -975,6 +996,7 @@ void setup() {
   if (gaugeHost.length() == 0) gaugeHost = GAUGE_HOST;
   ncHost    = NCSENDER_HOST[0] ? String(NCSENDER_HOST) : prefs.getString("ncsender", "");
   useFahrenheit = FAHRENHEIT || (!typedIn && prefs.getBool("fahrenheit", false));
+  tempFix = typedIn ? 0 : prefs.getFloat("tempfix", 0);
   dialReverse = DIAL_REVERSED || prefs.getBool("dialrev", false);
   timeZone  = typedIn ? String(TIME_ZONE) : prefs.getString("tz", "");
   if (timeZone.length() == 0) timeZone = TIME_ZONE;

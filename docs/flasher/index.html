@@ -133,6 +133,11 @@
       <small>Only used when a temperature and humidity sensor is fitted (see "Good to know").</small>
     </div>
     <div class="field" data-for="display">
+      <label for="tempfix">Temperature correction (°C)</label>
+      <input id="tempfix" type="number" step="0.1" min="-20" max="20" placeholder="0" inputmode="decimal">
+      <small>Leave empty if the temperature is right. If the display shows 27.3 and a good thermometer shows 21.6, type -5.7. The humidity is corrected with it.</small>
+    </div>
+    <div class="field" data-for="display">
       <label for="dialdir">Dial direction</label>
       <select id="dialdir">
         <option value="R">Green on the left (standard)</option>
@@ -301,6 +306,13 @@
 import { ESPLoader, Transport } from './esptool-js-0.7.1.js';
 import { checkSettings, checkPins, buildSettingsBlock, checkDisplaySettings, buildDisplayBlock, SENSOR_PINS } from './settings-block.js';
 
+// "T-5.7" for the display's options text, or '' when there is no correction.
+function tempFixOption() {
+  const v = Math.round(parseFloat($('tempfix').value) * 10) / 10;
+  if (!isFinite(v) || v === 0) return '';
+  return 'T' + Math.max(-20, Math.min(20, v)).toFixed(1);
+}
+
 const $ = (id) => document.getElementById(id);
 const BAUD = 115200;          // works on every USB chip
 let transport = null, loader = null, manifest = null, busy = false;
@@ -434,7 +446,7 @@ function setButtons() {
   const problem = problems();
   $('flash').disabled = busy || !loader || !fits || !!problem;
   $('flash').className = loader && fits ? 'primary' : '';
-  for (const id of ['ssid', 'pass', 'ip', 'gauge-host', 'nc-host', 'tz', 'units', 'dialdir', 'board', 'pin-sensor', 'led-type', 'pin-button']) $(id).disabled = busy;
+  for (const id of ['ssid', 'pass', 'ip', 'gauge-host', 'nc-host', 'tz', 'units', 'tempfix', 'dialdir', 'board', 'pin-sensor', 'led-type', 'pin-button']) $(id).disabled = busy;
   for (const el of document.querySelectorAll('input[name="fw"]')) el.disabled = busy;
 }
 
@@ -489,7 +501,7 @@ async function flash() {
     const ssid = $('ssid').value, pass = $('pass').value;
     log(firmware.name + ' v' + firmware.version + ' for ' + chip + '.');
     if (firmware.kind === 'display') {
-      files.push({ data: buildDisplayBlock(ssid, pass, $('gauge-host').value.trim(), $('nc-host').value.trim(), firmware.clock ? $('tz').value : '', $('units').value + $('dialdir').value), address: build.settingsAddress });
+      files.push({ data: buildDisplayBlock(ssid, pass, $('gauge-host').value.trim(), $('nc-host').value.trim(), firmware.clock ? $('tz').value : '', $('units').value + $('dialdir').value + tempFixOption()), address: build.settingsAddress });
       log('WiFi "' + ssid + '", gauge at ' + $('gauge-host').value.trim() + '.');
     } else {
       const p = pins();
