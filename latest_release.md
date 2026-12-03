@@ -1,14 +1,10 @@
 ## What's Changed
 
-### Bug Fixes
-- **Stop job + raise Z**: if a job is started again before Z has been raised, nothing more is sent to the machine. Before, spindle off and the Z move could go into the new job. This has only been tested in simulation so far.
-- **Faulty gauge reading**: an impossible reading (stronger than a full vacuum, or far above the sensor's range) now counts as no reading. Before, it could count as holding vacuum or as lost vacuum.
-- **Settings replaced by defaults**: if ncSender could not hand over the saved settings, pressing Pin, Style or Size, or a button on the mini gauge, saved defaults over them. Now nothing is saved until the settings have been read.
-- **Two screens**: Pin, Style and Size from a window that had been open for a while no longer put old settings back over what another screen saved.
-- **Messages**: a message such as Could not save was sometimes wiped after a moment by an older message. It now stays.
-- **Unpin message**: it said the vacuum check was off also in Always and Vacuum jobs only, where the check stays on.
-- **Small screens**: the window now fits an 800 x 480 touch screen and narrow phones, and the pump message no longer squeezes the picture.
-- **Hints**: the note under Check the vacuum now follows what is chosen in the form.
-- **Zero sensor**: it now says when the request could not be sent.
+### New Features
+- Firmware update over WiFi: the gauge and the shop displays can now update their firmware over WiFi. Press Update under Firmware in the plugin window, or open the board's address with /update in a browser, for example http://192.168.1.50/update. Flash once with USB first (gauge 1.10, CoreS3 display 1.14, Waveshare display 1.9).
+- Firmware list: the plugin window shows the firmware of the gauge and of each display, and the newest version.
 
-![The Vacuum Gauge window in version 1.7.2](https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-vacuum-gauge/v1.7.2/docs/window-animation.gif)
+### Improvements
+- Safe updates: an update is refused while a job is running or paused. The board checks the new firmware before it starts it, and keeps the old one if anything goes wrong. Settings are kept.
+
+![The Vacuum Gauge window in version 1.8.0-beta.1](https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-vacuum-gauge/v1.8.0-beta.1/docs/window-animation.gif)

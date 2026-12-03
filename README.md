@@ -18,6 +18,7 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 - **Pin = check on, unpin = off.** Unpin the mini gauge when you use clamps. Other choices under "Check the vacuum": *Pinned or display on*, *Always*, *Vacuum jobs only*.
 - **Start pump / Stop pump button**, when the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin is installed with a vacuum pump set up. Stop is locked while a job runs.
 - **Dial direction:** green on the left as standard, or turned round.
+- **Firmware updates over WiFi** for the gauge and the displays, from the plugin window or `http://<board address>/update`. Flash once with USB first.
 - **Shop displays** (optional) show the vacuum anywhere in the shop.
 
 ## Parts
@@ -38,7 +39,8 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 - Use the gauge's IP address (for example `192.168.1.50`), not the name `vac-gauge.local`. It is more reliable. Set a fixed address on the flasher page so it does not change.
 - No WiFi on the gauge? It starts its own network `VacGauge-Setup`. Join it with a phone and set the WiFi there. Hold the board's button for 5 seconds to erase the saved WiFi.
 - Other ESP32, S2, S3, C3 and C6 boards work too: choose yours under **Board and pins** in the flasher.
-- Prefer Arduino? The sources are in [`firmware/`](firmware).
+- **Updates later:** after the first USB flash, press **Update** under **Firmware** in the plugin window. The board downloads the new firmware, checks it and restarts, keeping your settings. Not while a job is running.
+- Prefer Arduino? The sources are in [`firmware/`](firmware). For WiFi updates on the gauge, choose the partition scheme "Minimal SPIFFS (1.9MB APP with OTA)".
 
 ## Shop display (optional)
 

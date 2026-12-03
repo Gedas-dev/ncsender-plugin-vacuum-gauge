@@ -256,6 +256,138 @@ test('bug hunt: hold and park say so when the machine is already on hold', () =>
   }
 });
 
+// A world with a gauge and displays that answer the firmware update API.
+// Each board: { fw, ota, state, latest, up }; up=false means it is restarting.
+function fwWorld(opt) {
+  opt = opt || {};
+  const w = { now: 2e9, sent: [], stops: 0, notices: [], reqs: [], state: { machineStatus: 'Idle', jobStatus: null, mpos: { x: -1, z: -1 } },
+    boards: { 'http://192.168.1.50': { fw: '1.10', ota: true, state: 'idle', latest: '1.11', up: true, name: 'Vacuum gauge' } },
+    displayList: [] };
+  const reply = (b, code) => ({ ok: code === 200, status: code, body: JSON.stringify({ fw: b.fw, kind: 'x', name: b.name || 'Board', state: b.state,
+    progress: b.progress || 0, message: b.message || '', latest: b.latest }) });
+  const pc = {
+    setInterval() {},
+    http: { request(o, cb) {
+      w.reqs.push({ url: o.url, method: o.method || 'GET', headers: o.headers || null });
+      const m = /^(http:\/\/[^\/]+)(\/.*)$/.exec(o.url), b = m && w.boards[m[1]];
+      if (o.url.indexOf('safeZHeight') >= 0) { cb({ ok: true, status: 200, body: '{"value":-5}' }); return true; }
+      if (m && m[2] === '/api/vacuum') {
+        if (!b || !b.up) { cb({ ok: false, status: 0, error: 'Timed out' }); return true; }
+        if (b.state === 'installing') { cb({ ok: false, status: 503, body: '{"error":"updating firmware"}' }); return true; }
+        cb({ ok: true, status: 200, body: JSON.stringify(Object.assign({ inHg: -20, fw: b.fw, displays: w.displayList.length, displayList: w.displayList }, b.ota ? { ota: true } : {})) });
+        return true;
+      }
+      if (!b || !b.up) { cb({ ok: false, status: 0, error: 'Timed out' }); return true; }
+      if (!b.ota) { cb({ ok: false, status: 404, body: '{"error":"not found"}' }); return true; }
+      if (m[2] === '/api/update') { cb(reply(b, 200)); return true; }
+      const hdr = o.headers && o.headers['X-VacGauge-Update'] === '1';
+      if (!hdr) { cb({ ok: false, status: 403, body: '{"error":"missing header"}' }); return true; }
+      if (m[2] === '/api/update/check') { b.checked = (b.checked || 0) + 1; cb(reply(b, 200)); return true; }
+      if (m[2] === '/api/update/install') {
+        if (b.refuse) { b.state = 'failed'; b.message = 'Cannot reach GitHub'; cb(reply(b, 200)); return true; }
+        b.state = 'installing'; b.installs = (b.installs || 0) + 1; cb(reply(b, 200)); return true;
+      }
+      cb({ ok: false, status: 404, body: '{}' }); return true;
+    } },
+    sendCommand(c) { w.sent.push(c); }, stopJob() { w.stops++; w.sent.push('STOPJOB'); },
+    showNotice(t) { w.notices.push(t); }, getServerState() { return w.state; }, getFirmwareSetting() { return null; },
+    overlay: { set() {}, show() {}, hide() {} }
+  };
+  const ctx = vm.createContext({ pluginContext: pc, Date: { now: () => w.now } });
+  vm.runInContext(SRC, ctx);
+  w.run = (code) => vm.runInContext(code, ctx);
+  ctx.__c = Object.assign({ device: '192.168.1.50', guardMode: 'stop', checkWhen: 'always' }, opt.cfg || {});
+  w.run('buildInitialConfig(__c)');
+  w.poll = () => { w.now += 600; w.run('vgPoll(Date.now())'); };
+  w.list = () => { w.now += 1600; ctx.__p = { action: 'firmware' }; return w.run('onRequest(__p)'); };
+  w.update = (key) => { ctx.__p = { action: 'firmwareUpdate', key }; return w.run('onRequest(__p)'); };
+  w.poll();
+  return w;
+}
+
+test('firmware: the gauge and its displays are listed, with the newest version', () => {
+  const w = fwWorld();
+  w.boards['http://192.168.1.61'] = { fw: '1.12', ota: true, state: 'idle', latest: '1.12', up: true };
+  w.displayList = [{ ip: '192.168.1.61', fw: '1.12', kind: 'cores3' }, { ip: '192.168.1.62', fw: '', kind: '' }];
+  w.poll();
+  w.list(); w.list(); const r = w.list();
+  eq(r.boards.map((b) => [b.label, b.address, b.fw, b.ota, b.latest, b.newer]), [
+    ['Gauge', '192.168.1.50', '1.10', true, '1.11', true],
+    ['Display (CoreS3)', '192.168.1.61', '1.12', true, '1.12', false],
+    ['Display', '192.168.1.62', null, false, null, false]]);
+  ok(!w.reqs.some((q) => q.url.indexOf('192.168.1.62/api/update') >= 0), 'an old display is not asked');
+  ok(w.reqs.filter((q) => /\/api\/update\/check$/.test(q.url)).every((q) => q.method === 'POST' && q.headers['X-VacGauge-Update'] === '1'), 'checks carry the header');
+  eq(w.sent, [], 'nothing is sent to the machine');
+});
+
+test('firmware: the gauge list of displays cannot point the plugin elsewhere', () => {
+  const w = fwWorld();
+  w.displayList = [{ ip: '8.8.8.8', fw: '1.12', kind: 'cores3' }, { ip: '192.168.1.61/evil', fw: '1', kind: 'a' }, { ip: 'localhost' }, null, 5,
+    { ip: '192.168.1.61', fw: '1.12"><b', kind: '<script>' }, { ip: '192.168.1.61', fw: '1.12', kind: 'cores3' },
+    { ip: '10.0.0.2' }, { ip: '10.0.0.3' }, { ip: '10.0.0.4' }, { ip: '10.0.0.5' }, { ip: '10.0.0.6' }, { ip: '10.0.0.7' }];
+  w.poll();
+  const list = w.run('JSON.stringify(VG.displayList)');
+  eq(JSON.parse(list).map((d) => d.ip), ['192.168.1.61', '10.0.0.2', '10.0.0.3', '10.0.0.4', '10.0.0.5', '10.0.0.6'], 'private, unique, at most six');
+  eq(JSON.parse(list)[0], { ip: '192.168.1.61', fw: '', kind: '' }, 'odd text is dropped');
+  for (const key of ['http://8.8.8.8', 'http://example.com', 'http://192.168.1.99', '__proto__', 'constructor', 5, null, undefined, {}]) {
+    eq(w.update(key).ok, false, JSON.stringify(key) + ' is refused');
+  }
+  ok(!w.reqs.some((q) => /8\.8\.8\.8|example|192\.168\.1\.99/.test(q.url)), 'no request to an unknown host');
+});
+
+test('firmware: an update is refused while a job runs, is paused, or the stop sequence runs', () => {
+  for (const [jobStatus, seq] of [['running', false], ['paused', false], [null, true]]) {
+    const w = fwWorld();
+    w.list(); w.list();
+    w.state.jobStatus = jobStatus;
+    if (seq) w.run('VG.seq = { startedAt: 1 }');
+    const r = w.update('http://192.168.1.50');
+    eq(r.ok, false); ok(/job is running/.test(r.error), 'says why');
+    eq(w.list().jobOn, true, 'the window is told');
+    ok(!w.reqs.some((q) => /install/.test(q.url)), 'nothing is installed');
+  }
+});
+
+test('firmware: an old board is offered no WiFi update', () => {
+  const w = fwWorld();
+  w.boards['http://192.168.1.50'] = { fw: '1.9', ota: false, state: 'idle', up: true };
+  w.poll(); w.list(); w.list();
+  const r = w.list().boards[0];
+  eq([r.fw, r.ota, r.newer], ['1.9', false, false]);
+  ok(!w.reqs.some((q) => /\/api\/update/.test(q.url)), 'the old gauge is not asked');
+  ok(/web flasher/.test(w.update('http://192.168.1.50').error), 'points to the web flasher');
+});
+
+test('firmware: an update goes through the restart and reports the new version', () => {
+  const w = fwWorld();
+  w.list(); w.list();
+  eq(w.update('http://192.168.1.50'), { ok: true });
+  const inst = w.reqs.filter((q) => /install$/.test(q.url));
+  eq(inst.map((q) => [q.method, q.url, q.headers['X-VacGauge-Update']]), [['POST', 'http://192.168.1.50/api/update/install', '1']]);
+  eq(w.update('http://192.168.1.50').ok, false, 'a second press does nothing');
+  const b = w.boards['http://192.168.1.50'];
+  b.progress = 40; eq(w.list().boards[0].state, 'installing');
+  w.poll(); ok(/updating firmware/.test(w.run('VG.lastError')), 'the gauge reading says it is updating');
+  b.up = false;                                          // restarting
+  eq(w.list().boards[0].state, 'installing', 'kept while it restarts');
+  b.up = true; b.state = 'idle'; b.fw = '1.11'; b.progress = 0;
+  w.poll(); w.list(); const r = w.list().boards[0];
+  eq([r.state, r.fw, r.newer], ['idle', '1.11', false]);
+  ok(/Updated to 1\.11/.test(r.message), 'says it is done: ' + r.message);
+  eq(b.installs, 1); eq(w.sent, []); eq(w.stops, 0);
+});
+
+test('firmware: a failed update is shown and can be tried again', () => {
+  const w = fwWorld();
+  w.boards['http://192.168.1.50'].refuse = true;
+  w.list(); w.list();
+  w.update('http://192.168.1.50');
+  let r = w.list().boards[0];
+  eq([r.state, r.message], ['failed', 'Cannot reach GitHub']);
+  w.boards['http://192.168.1.50'].refuse = false; w.boards['http://192.168.1.50'].state = 'idle';
+  eq(w.update('http://192.168.1.50').ok, true, 'can try again');
+});
+
 test('the script never calls pluginContext.log (it crashes the packaged app)', () => {
   ok(!/pluginContext\s*\.\s*log\s*\(/.test(SRC));
 });

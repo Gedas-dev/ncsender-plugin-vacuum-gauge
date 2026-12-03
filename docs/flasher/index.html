@@ -261,6 +261,13 @@
     </div>
   </details>
   <details>
+    <summary>Updating later over WiFi</summary>
+    <div class="inner">
+      <p>Flash once here with USB (gauge 1.10, CoreS3 display 1.14, Waveshare display 1.9 or newer). After that, new firmware installs over WiFi: press <b>Update</b> in the plugin window under <b>Firmware</b>, or open <code>http://&lt;board address&gt;/update</code> in a browser.</p>
+      <p>The board downloads the new firmware from this site, checks it, and restarts. Your WiFi, zero and other settings are kept. If anything goes wrong, the old firmware keeps running. Do not update while a job is running.</p>
+    </div>
+  </details>
+  <details>
     <summary>I left the WiFi empty, or it was wrong</summary>
     <div class="inner">
       <p>The <b>gauge</b> starts its own WiFi network named <code>VacGauge-Setup</code>. Join it with a phone and a setup page opens (or open <code>http://192.168.4.1</code>). Choose your WiFi, type the password, and tap <b>Save and connect</b>. To erase the saved WiFi, hold the board's button for 5 seconds.</p>

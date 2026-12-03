@@ -1,0 +1,4 @@
+1.10
+firmware/vacgauge-1.10/ESP32-S3/app.bin
+1217568
+812086b7e347e0a36caf1a471eee695a

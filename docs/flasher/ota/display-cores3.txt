@@ -1,0 +1,4 @@
+1.14
+firmware/vacdisplay-1.14/ESP32-S3/app.bin
+1457200
+c651a528bf431bf92bd0bab1f46aea2a

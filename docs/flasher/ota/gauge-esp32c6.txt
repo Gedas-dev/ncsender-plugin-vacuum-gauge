@@ -1,0 +1,4 @@
+1.10
+firmware/vacgauge-1.10/ESP32-C6/app.bin
+1354560
+5033529d4edcbead9bca9a902ef8764a

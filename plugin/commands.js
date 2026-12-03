@@ -44,6 +44,10 @@ var VG = {
   // "Vacuum jobs only": armed = this job has had holding vacuum.
   auto: { startAt: 0, armed: false, noticed: false },
   gaugeFw: null,
+  gaugeOta: false,   // the gauge firmware can be updated over WiFi (1.10 and newer)
+  displayList: [],   // [{ ip, fw, kind }] of the displays reading the gauge, from the gauge
+  // Firmware update over WiFi: one record per board, by its address.
+  fw: { boards: {} },
   // ncSender's own Safe Z setting (mm, machine coordinates), read from its API.
   safeZ: { value: null, at: 0, askedAt: 0, busy: false, error: null },
   port: 8090,        // ncSender's port; the plugin pages report the real one
@@ -167,8 +171,30 @@ function vgParse(body) {
     ip: vgPrivateIp(j.ip),
     displays: typeof j.displays === 'number' && j.displays > 0 ? Math.min(99, Math.floor(j.displays)) : 0,
     displaysKnown: typeof j.displays === 'number',
-    fw: typeof j.fw === 'string' ? j.fw.substring(0, 12) : null
+    fw: typeof j.fw === 'string' ? j.fw.substring(0, 12) : null,
+    ota: j.ota === true,
+    displayList: vgDisplayList(j.displayList)
   };
+}
+
+// The displays the gauge has seen. Only private addresses, at most six, so a
+// reply can never point the plugin at another host.
+function vgDisplayList(list) {
+  var out = [], seen = {};
+  if (Object.prototype.toString.call(list) !== '[object Array]') return out;
+  for (var i = 0; i < list.length && out.length < 6; i++) {
+    var d = list[i];
+    if (!d || typeof d !== 'object') continue;
+    var ip = vgPrivateIp(d.ip);
+    if (!ip || seen[ip]) continue;
+    seen[ip] = true;
+    out.push({
+      ip: ip,
+      fw: typeof d.fw === 'string' && /^[0-9.]{1,10}$/.test(d.fw) ? d.fw : '',
+      kind: typeof d.kind === 'string' && /^[a-z0-9]{1,9}$/i.test(d.kind) ? d.kind.toLowerCase() : ''
+    });
+  }
+  return out;
 }
 
 function vgIpFailed(target) {
@@ -198,7 +224,10 @@ function vgPoll(now) {
       VG.busy = false;
       var d = VG.diag;
       if (!res || !res.ok) {
+        var said = null;
+        try { var eb = res && typeof res.body === 'string' && res.body.length < 300 ? JSON.parse(res.body) : null; said = eb && typeof eb.error === 'string' ? eb.error.substring(0, 60) : null; } catch (ee) { said = null; }
         VG.lastError = res && res.error ? String(res.error)
+          : said ? 'Gauge: ' + said
           : 'Gauge answered HTTP ' + (res ? res.status : '?');
         d.failedPolls++;
         vgIpFailed(target);
@@ -225,6 +254,8 @@ function vgPoll(now) {
         VG.displaysAt = t;
         VG.displaysKnown = r.displaysKnown;
         VG.gaugeFw = r.fw;
+        VG.gaugeOta = r.ota;
+        VG.displayList = r.displayList;
       } catch (e) {
         VG.lastError = 'Unexpected reply from the gauge';
         d.failedPolls++;
@@ -579,6 +610,188 @@ function vgOverlayShow() {
   try { if (pluginContext.overlay && VG.cfg && VG.cfg.pinned) pluginContext.overlay.show(); } catch (e) { VG.guardError = String(e && e.message ? e.message : e); }
 }
 
+// ---- Firmware update over WiFi ----
+// The window lists the gauge and the displays with their firmware and the
+// newest version on GitHub, and can start an update. The board downloads and
+// checks the file itself (gauge 1.10, CoreS3 1.12, Waveshare 1.9 and newer).
+// Requests go only to the gauge address in the settings and to the display
+// addresses the gauge reports. An update is refused while a job is running or
+// paused, because the gauge (or display) is offline for about a minute.
+var VG_FW_STATUS_MS = 1500, VG_FW_CHECK_MS = 30 * 60000, VG_FW_GONE_MS = 90000;
+var VG_FW_HEADERS = { 'X-VacGauge-Update': '1' };
+var VG_FW_KINDS = { cores3: 'Display (CoreS3)', ws5b: 'Display (Waveshare 5B)' };
+
+function vgVersionCmp(a, b) {
+  var x = String(a || '').split('.'), y = String(b || '').split('.');
+  for (var i = 0; i < Math.max(x.length, y.length); i++) {
+    var p = parseInt(x[i] || '0', 10) || 0, q = parseInt(y[i] || '0', 10) || 0;
+    if (p !== q) return p < q ? -1 : 1;
+  }
+  return 0;
+}
+
+function vgJobOn() {
+  var st = null;
+  try { st = pluginContext.getServerState(); } catch (e) { st = null; }
+  var job = st && st.jobStatus ? String(st.jobStatus) : '';
+  return job === 'running' || job === 'paused' || !!VG.seq;
+}
+
+// The boards there are now: the gauge, and the displays the gauge reports.
+function vgFwBoards(now) {
+  var list = [], boards = VG.fw.boards, keep = {};
+  var target = vgTarget();
+  if (target && VG.gaugeFw !== null) {
+    list.push({ key: target.origin, role: 'gauge', label: 'Gauge', fw: VG.gaugeFw, ota: VG.gaugeOta });
+  }
+  if (now - VG.displaysAt <= VG_DISPLAY_KEEP_MS) {
+    for (var i = 0; i < VG.displayList.length; i++) {
+      var d = VG.displayList[i];
+      list.push({ key: 'http://' + d.ip, role: 'display', label: VG_FW_KINDS[d.kind] || 'Display', fw: d.fw || null,
+        ota: d.fw && d.kind ? null : false, ip: d.ip });
+    }
+  }
+  // A board that is updating keeps its row while it restarts.
+  for (var k in boards) {
+    if (!boards.hasOwnProperty(k)) continue;
+    var b = boards[k], listed = false;
+    for (var j = 0; j < list.length; j++) if (list[j].key === k) listed = true;
+    if (!listed && b.installing && now - b.installAt < VG_FW_GONE_MS) list.push({ key: k, role: b.role, label: b.label, fw: b.fw, ota: true });
+  }
+  for (var n = 0; n < list.length; n++) {
+    var it = list[n], rec = boards[it.key];
+    if (!rec) rec = boards[it.key] = { key: it.key, statusAt: 0, checkAt: 0, busy: false, state: null, progress: 0, message: '',
+      latest: null, ota: null, installing: false, installAt: 0, error: null, name: null };
+    rec.role = it.role; rec.label = it.label;
+    if (it.fw && !rec.installing) rec.fw = it.fw;
+    if (it.ota === false) rec.ota = false;
+    else if (it.ota === true && rec.ota === false) rec.ota = null;   // ask again
+    keep[it.key] = true;
+  }
+  for (var g in boards) if (boards.hasOwnProperty(g) && !keep[g]) delete boards[g];
+  // Gauge first, then the displays by address, so rows never jump around.
+  list.sort(function (x, y) {
+    if (x.role !== y.role) return x.role === 'gauge' ? -1 : 1;
+    return x.key < y.key ? -1 : x.key > y.key ? 1 : 0;
+  });
+  return list;
+}
+
+function vgFwRequest(rec, method, path, headers, done) {
+  var started = false;
+  try {
+    started = pluginContext.http.request({ url: rec.key + path, method: method, headers: headers, timeoutMs: 6000 }, function (res) {
+      rec.busy = false;
+      done(res);
+    }) !== false;
+  } catch (e) { started = false; }
+  if (!started) { rec.busy = false; rec.error = 'Could not reach it'; }
+  return started;
+}
+
+function vgFwTake(rec, res, now) {
+  if (!res || res.status === 404) {
+    if (res && res.status === 404) rec.ota = false;
+    else rec.error = 'No answer';
+    return;
+  }
+  var j = null;
+  try { j = JSON.parse(res.body); } catch (e) { j = null; }
+  if (!j || typeof j !== 'object' || typeof j.fw !== 'string') { rec.error = res.ok ? 'Unexpected answer' : 'Answered HTTP ' + res.status; return; }
+  rec.ota = true;
+  rec.error = null;
+  var wasFw = rec.fw;
+  rec.fw = /^[0-9.]{1,10}$/.test(j.fw) ? j.fw : rec.fw;
+  rec.state = /^(idle|checking|installing|done|failed)$/.test(j.state) ? j.state : 'idle';
+  rec.progress = typeof j.progress === 'number' ? Math.max(0, Math.min(100, Math.round(j.progress))) : 0;
+  rec.message = typeof j.message === 'string' ? j.message.substring(0, 120) : '';
+  rec.name = typeof j.name === 'string' ? j.name.substring(0, 40) : null;
+  if (typeof j.latest === 'string' && /^[0-9.]{1,12}$/.test(j.latest)) rec.latest = j.latest;
+  // Back after the restart: the update is over.
+  if (rec.installing && rec.state === 'idle' && now - rec.installAt > 3000) {
+    rec.installing = false;
+    rec.progress = 0;
+    rec.done = { at: now, text: rec.fw && vgVersionCmp(rec.fw, rec.fwBefore || wasFw) > 0 ? 'Updated to ' + rec.fw
+      : 'Restarted with ' + (rec.fw || 'the same firmware') };
+  }
+  if (rec.state === 'failed') rec.installing = false;
+}
+
+// Called while the window asks for the list: keeps every board's state fresh
+// and looks up the newest version on GitHub every half hour.
+function vgFwStep(now) {
+  if (!pluginContext.http) return;
+  var list = vgFwBoards(now);
+  for (var i = 0; i < list.length; i++) {
+    var rec = VG.fw.boards[list[i].key];
+    if (rec.busy || rec.ota === false) continue;
+    if (rec.ota === true && rec.state === 'idle' && !rec.installing && now - rec.checkAt >= VG_FW_CHECK_MS) {
+      rec.busy = true;
+      rec.checkAt = now;
+      vgFwRequest(rec, 'POST', '/api/update/check', VG_FW_HEADERS, function (r0) { return function (res) { vgFwTake(r0, res, Date.now()); }; }(rec));
+      continue;
+    }
+    if (now - rec.statusAt < VG_FW_STATUS_MS) continue;
+    rec.busy = true;
+    rec.statusAt = now;
+    vgFwRequest(rec, 'GET', '/api/update', null, function (r1) {
+      return function (res) {
+        var t = Date.now();
+        if (r1.installing && (!res || !res.ok)) { r1.state = 'installing'; r1.message = 'Restarting'; return; }
+        vgFwTake(r1, res, t);
+        if (r1.ota === true && !r1.checkAt) r1.statusAt = 0;   // look up the newest version straight away
+      };
+    }(rec));
+  }
+}
+
+function vgFwList(now) {
+  var out = [], boards = VG.fw.boards, list = vgFwBoards(now);
+  for (var i = 0; i < list.length; i++) {
+    var r = boards[list[i].key];
+    out.push({
+      key: r.key, role: r.role, label: r.label, address: r.key.replace(/^https?:\/\//, ''),
+      fw: r.fw || null, ota: r.ota, latest: r.latest,
+      newer: !!(r.latest && r.fw && vgVersionCmp(r.latest, r.fw) > 0),
+      state: r.installing && r.state !== 'failed' ? 'installing' : r.state, progress: r.progress,
+      message: r.done && r.state === 'idle' && now - r.done.at < 60000 ? r.done.text : r.message, error: r.error
+    });
+  }
+  return out;
+}
+
+function vgFwInstall(key, now) {
+  if (!pluginContext.http) return { ok: false, error: 'Not available on this ncSender version' };
+  vgFwBoards(now);
+  var rec = typeof key === 'string' ? VG.fw.boards[key] : null;
+  if (!rec || !VG.fw.boards.hasOwnProperty(key)) return { ok: false, error: 'Unknown board' };
+  if (vgJobOn()) return { ok: false, error: 'A job is running. Update when the machine is idle.' };
+  if (rec.ota !== true) return { ok: false, error: 'This firmware cannot update over WiFi yet. Flash it once with the web flasher.' };
+  if (rec.installing || rec.state === 'installing' || rec.state === 'checking') return { ok: false, error: 'Already updating' };
+  rec.busy = true;
+  rec.installing = true;
+  rec.installAt = now;
+  rec.fwBefore = rec.fw;
+  rec.done = null;
+  rec.state = 'installing';
+  rec.progress = 0;
+  rec.message = 'Starting';
+  var asked = vgFwRequest(rec, 'POST', '/api/update/install', VG_FW_HEADERS, function (res) {
+    if (!res || !res.ok) {
+      rec.installing = false;
+      rec.state = 'failed';
+      vgFwTake(rec, res, Date.now());
+      if (rec.state !== 'failed' && rec.state !== 'installing') rec.state = 'failed';
+      rec.message = rec.message || 'Could not start the update';
+    } else {
+      vgFwTake(rec, res, Date.now());
+      rec.installing = true;
+    }
+  });
+  if (!asked) { rec.installing = false; rec.state = 'failed'; rec.message = 'Could not reach it'; return { ok: false, error: 'Could not reach it' }; }
+  return { ok: true };
+}
+
 function vgTick() {
   var now = Date.now();
   try { vgPoll(now); } catch (e) { VG.busy = false; VG.lastError = String(e && e.message ? e.message : e); }
@@ -609,6 +822,11 @@ function onRequest(payload) {
     } catch (ez) { asked = false; }
     return asked ? { ok: true } : { ok: false, error: 'Could not reach the gauge' };
   }
+  if (action === 'firmware') {
+    vgFwStep(now);
+    return { ok: true, jobOn: vgJobOn(), boards: vgFwList(now) };
+  }
+  if (action === 'firmwareUpdate') return vgFwInstall(payload.key, now);
   var fresh = VG.lastOkAt > 0 && now - VG.lastOkAt <= VG_STALE_MS;
   return {
     ok: fresh,
