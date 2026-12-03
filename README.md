@@ -52,6 +52,10 @@ An **M5Stack CoreS3 Lite** or a **Waveshare ESP32-S3-Touch-LCD-5B** (5 inch) sho
 
 ![The display views on the CoreS3 Lite, lying and upright: Dial, Number, Bar, Colour block and the clock](docs/shop-displays.png)
 
+**Dust extractor and vacuum pump (CoreS3 Lite, display 1.12):** with the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin (0.7.3 or newer) in ncSender and the **ncSender computer address** typed on the flasher page, a strip at the bottom of every page shows whether each one runs. With a Shelly that measures current, it also shows the amps, with a bar up to the relay's limit that turns orange when close and red when over. The display only shows this; it never switches anything. Without that plugin the strip is not shown.
+
+![The CoreS3 Lite with the strip at the bottom: dust extractor at 7.2 A of an 8 A relay in orange and the pump at 5.8 A; the clock with both off; and upright with both running](docs/shop-display-power.png)
+
 **Sensor on the gauge:** four wires from the ENV unit to the ATOM Lite: white to G21, yellow to G25, red to 5V, black to G.
 
 ![Wiring of an M5Stack ENV Pro Unit to the ATOM Lite: white to G21 (SCL), yellow to G25 (SDA), red to 5V, black to G](docs/env-pro-wiring.png)

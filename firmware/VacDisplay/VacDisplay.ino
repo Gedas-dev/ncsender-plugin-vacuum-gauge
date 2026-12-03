@@ -11,6 +11,11 @@
  *
  *   The battery level is shown small in the top right corner of every page.
  *
+ *   Dust extractor and vacuum pump: with the ncSender address set and the
+ *   "Shelly Dust & Vacuum" plugin (0.7.3 or newer) in ncSender, a strip at the
+ *   bottom of every page shows whether each one runs, and its amps when its
+ *   Shelly measures them. Without that plugin the strip is not shown.
+ *
  *   When the vacuum is off the screen shows a clock, with the temperature
  *   and humidity if a sensor is fitted. The gauge comes back as soon as the
  *   vacuum rises.
@@ -44,7 +49,7 @@
 #include <esp_partition.h>
 #include <time.h>
 
-#define FW_VERSION "1.11"
+#define FW_VERSION "1.12"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
@@ -109,6 +114,27 @@ bool dialReverse = false;
 bool gaugeClimate = false;
 float gaugeTempC = 0, gaugeHumidity = 0;
 const int SCREEN_COUNT = 4;
+
+// Dust extractor and vacuum pump, read from the "Shelly Dust & Vacuum" plugin
+// in ncSender. Two at most: the first two with an address, in the plugin's order.
+struct PowerDevice {
+  char key[8];
+  int on;            // 1 on, 0 off, -1 not known
+  int reach;         // 1 answers, 0 doesn't, -1 not asked yet
+  bool busy;         // a switch is on its way
+  bool hasAmps, hasLimit;
+  float amps, limit;
+  int load;          // 0 ok or not known, 1 close to the limit, 2 over it
+};
+const int POWER_MAX = 2;
+PowerDevice power[POWER_MAX];
+int powerCount = 0;
+bool powerSeen = false;            // the plugin answered once since the screen started
+String powerNote = "";             // a line in place of the devices, e.g. "update the plugin"
+unsigned long powerOkMs = 0, lastPowerMs = 0;
+int powerFails = 0;
+bool powerAbsent = false;          // ncSender answers, but the plugin isn't there
+const unsigned long POWER_MS = 2000, POWER_SLOW_MS = 10000, POWER_ABSENT_MS = 60000, POWER_STALE_MS = 8000;
 int screenStyle = 0;               // 0 dial, 1 number, 2 bar, 3 colour block
 
 // Which way up the picture is: 0 normal, 1 a quarter turn clockwise,
@@ -258,6 +284,168 @@ void pollLevels() {
     http.end();
   }
 }
+
+// ---------- dust extractor and vacuum pump (Shelly plugin in ncSender) ----------
+
+// Find "key":true / false in a small JSON text. -1 when it is null or not there.
+int jsonFlag(const String& json, const char* key) {
+  String pat = String("\"") + key + "\":";
+  int i = json.indexOf(pat);
+  if (i < 0) return -1;
+  i += pat.length();
+  while (i < (int)json.length() && json[i] == ' ') i++;
+  if (json.substring(i, i + 4) == "true") return 1;
+  if (json.substring(i, i + 5) == "false") return 0;
+  return -1;
+}
+
+// Reads the plugin's short reply: {"meter":1,"devices":[{"key":"dust",...},...]}.
+// Returns false when it isn't one.
+bool parseMeter(const String& body) {
+  if (body.indexOf("\"meter\":") < 0) return false;
+  int count = 0;
+  int at = body.indexOf("{\"key\":\"");
+  while (at >= 0 && count < POWER_MAX) {
+    int end = body.indexOf('}', at);
+    if (end < 0) break;
+    String one = body.substring(at, end + 1);
+    PowerDevice& d = power[count];
+    int k0 = 8, k1 = one.indexOf('"', k0);
+    String key = k1 > k0 ? one.substring(k0, k1) : String("");
+    if (key.length() == 0 || key.length() >= sizeof(d.key)) { at = body.indexOf("{\"key\":\"", end); continue; }
+    strncpy(d.key, key.c_str(), sizeof(d.key));
+    d.key[sizeof(d.key) - 1] = 0;
+    d.on = jsonFlag(one, "on");
+    d.reach = jsonFlag(one, "reach");
+    d.busy = jsonFlag(one, "busy") == 1;
+    float v;
+    d.hasAmps = jsonNumber(one, "amps", v) && v >= 0 && v < 1000;
+    d.amps = d.hasAmps ? v : 0;
+    d.hasLimit = jsonNumber(one, "limit", v) && v > 0 && v < 1000;
+    d.limit = d.hasLimit ? v : 0;
+    d.load = one.indexOf("\"load\":\"over\"") >= 0 ? 2 : (one.indexOf("\"load\":\"near\"") >= 0 ? 1 : 0);
+    count++;
+    at = body.indexOf("{\"key\":\"", end);
+  }
+  powerCount = count;
+  return true;
+}
+
+// Every 2 seconds while the plugin answers; every 10 when ncSender doesn't;
+// once a minute when ncSender has no such plugin.
+void pollPower(unsigned long now) {
+  if (ncHost.length() == 0 || WiFi.status() != WL_CONNECTED) return;
+  unsigned long every = powerAbsent ? POWER_ABSENT_MS : (powerFails >= 3 ? POWER_SLOW_MS : POWER_MS);
+  if (lastPowerMs != 0 && now - lastPowerMs < every) return;
+  lastPowerMs = now ? now : 1;
+  HTTPClient http;
+  http.setConnectTimeout(800);
+  http.setTimeout(1200);
+  http.setReuse(false);
+  String url = String("http://") + ncHost + ":" + NCSENDER_PORT + "/api/plugins/com.community.shellydustextractor/request";
+  bool ok = false;
+  if (http.begin(url)) {
+    http.addHeader("Content-Type", "application/json");
+    int code = http.POST("{\"action\":\"meter\"}");
+    if (code == 200) {
+      String body = http.getString();
+      ok = true;
+      if (parseMeter(body)) powerNote = "";
+      else if (body.indexOf("\"devices\"") >= 0) { powerCount = 0; powerNote = "Update Shelly Dust & Vacuum"; }
+      else { powerCount = 0; powerNote = ""; ok = false; }
+      if (ok) { powerSeen = true; powerOkMs = millis(); powerAbsent = false; }
+    } else if (code == 404) {
+      // The plugin isn't installed or is switched off: no strip.
+      ok = true;
+      powerAbsent = true;
+      powerSeen = false;
+      powerCount = 0;
+      powerNote = "";
+    }
+    http.end();
+  }
+  powerFails = ok ? 0 : powerFails + 1;
+}
+
+bool powerStale() { return powerSeen && millis() - powerOkMs > POWER_STALE_MS; }
+
+// Height of the strip at the bottom; 0 when there is nothing to show.
+int stripHeight() {
+  if (!powerSeen) return 0;
+  if (powerCount == 0 && powerNote.length() == 0 && !powerStale()) return 0;
+  if (portrait() && powerCount > 1 && !powerStale() && powerNote.length() == 0) return 56;
+  return 32;
+}
+
+const char* powerName(const char* key) {
+  if (!strcmp(key, "dust")) return "Dust";
+  if (!strcmp(key, "pump")) return "Pump";
+  if (!strcmp(key, "mist")) return "Mist";
+  if (!strcmp(key, "air"))  return "Air";
+  return key;
+}
+
+// One device: a dot, its name, and what it does, with a thin bar for the load.
+void drawPowerCell(const PowerDevice& d, int x, int y, int w, int h) {
+  uint16_t fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  uint16_t green = rgb(63, 185, 80), amber = rgb(245, 184, 61), red = rgb(229, 72, 77), grey = rgb(96, 108, 120);
+  uint16_t dot;
+  String value;
+  if (d.reach == 0)      { dot = red;   value = "no reply"; }
+  else if (d.busy)       { dot = amber; value = "..."; }
+  else if (d.on == 1)    { dot = d.load == 2 ? red : (d.load == 1 ? amber : green);
+                           value = d.hasAmps ? String(d.amps, 1) + " A" : String("On"); }
+  else if (d.on == 0)    { dot = grey;  value = "Off"; }
+  else                   { dot = grey;  value = "--"; }
+  int cy = y + h / 2 - 1;
+  canvas.fillCircle(x + 10, cy, 6, dot);
+  canvas.setTextDatum(middle_left);
+  canvas.setFont(&fonts::FreeSans9pt7b);
+  canvas.setTextColor(muted);
+  const char* name = powerName(d.key);
+  canvas.drawString(name, x + 22, cy);
+  canvas.setFont(&fonts::FreeSansBold9pt7b);
+  canvas.setTextColor(d.on == 1 && d.load == 2 ? red : (d.on == 1 && d.load == 1 ? amber : fg));
+  canvas.setTextDatum(middle_right);
+  canvas.drawString(value, x + w - 6, cy);
+  // The load bar: how much of the relay's limit is used.
+  if (d.on == 1 && d.hasAmps && d.hasLimit) {
+    float f = d.amps / d.limit;
+    if (f > 1) f = 1;
+    int bw = w - 28, bx = x + 22, by = y + h - 5;
+    canvas.fillRoundRect(bx, by, bw, 3, 1, rgb(44, 56, 68));
+    canvas.fillRoundRect(bx, by, (int)(bw * f) > 2 ? (int)(bw * f) : 2, 3, 1, dot);
+  }
+}
+
+// The strip across the bottom: the two devices side by side (above each other
+// on an upright screen), or one line when the plugin can't be read.
+void drawStrip(int y, int h) {
+  uint16_t bg = rgb(28, 38, 48), muted = rgb(154, 167, 179);
+  canvas.fillRect(0, y, W, h, bg);
+  canvas.drawFastHLine(0, y, W, rgb(44, 56, 68));
+  if (powerStale() || powerNote.length()) {
+    canvas.fillCircle(10, y + h / 2, 5, rgb(96, 108, 120));
+    canvas.setFont(&fonts::Font2);
+    canvas.setTextDatum(middle_left);
+    canvas.setTextColor(muted);
+    canvas.drawString(powerStale() ? String("No reply from ncSender") : powerNote, 22, y + h / 2);
+    return;
+  }
+  if (portrait()) {
+    int rowH = h / (powerCount > 1 ? 2 : 1);
+    for (int i = 0; i < powerCount; i++) drawPowerCell(power[i], 4, y + 1 + i * rowH, W - 8, rowH);
+  } else {
+    int cellW = (W - 8) / (powerCount > 1 ? 2 : 1);
+    for (int i = 0; i < powerCount; i++) {
+      if (i > 0) canvas.drawFastVLine(4 + i * cellW, y + 6, h - 12, rgb(44, 56, 68));
+      drawPowerCell(power[i], 4 + i * cellW, y + 1, cellW, h - 1);
+    }
+  }
+}
+
+// A height on the full-size page, moved to fit above the strip.
+int sy(int v) { return v * H / (portrait() ? 320 : 240); }
 
 // ---------- drawing ----------
 
@@ -574,7 +762,7 @@ void drawUnit(Zone z, int x, int y, uint16_t color) {
 
 // Screen 1: half-circle dial across the full width.
 void drawDial(Zone z) {
-  const int cx = 160, cy = 178, rOut = 152, rIn = 126;
+  const int cx = 160, cy = H - 62, rOut = cy - 26, rIn = rOut - 26;
   uint16_t bg = rgb(18, 26, 34), fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
   canvas.fillScreen(bg);
 
@@ -592,7 +780,8 @@ void drawDial(Zone z) {
 
   // Needle
   float a = dialDeg(z == Z_OFF ? 0 : fracOf(inHg)) * DEG_TO_RAD;
-  float tx = cx + cos(a) * 112, ty = cy + sin(a) * 112;
+  float needle = rOut * 112.0f / 152.0f;
+  float tx = cx + cos(a) * needle, ty = cy + sin(a) * needle;
   float px = -sin(a) * 7, py = cos(a) * 7;
   canvas.fillTriangle(tx, ty, cx + px, cy + py, cx - px, cy - py, fg);
   canvas.fillCircle(cx, cy, 12, fg);
@@ -606,11 +795,11 @@ void drawDial(Zone z) {
 
   canvas.setFont(&fonts::FreeSansBold24pt7b);
   canvas.setTextDatum(middle_right);
-  canvas.drawString(numberText(z), 218, 216);
+  canvas.drawString(numberText(z), 218, H - 24);
   canvas.setFont(&fonts::FreeSansBold9pt7b);
   canvas.setTextDatum(middle_left);
   canvas.setTextColor(muted);
-  canvas.drawString(z == Z_OFF ? "" : "inHg", 226, 222);
+  canvas.drawString(z == Z_OFF ? "" : "inHg", 226, H - 18);
   if (z == Z_OFF && lastError.length()) {
     canvas.setFont(&fonts::Font2);
     canvas.setTextDatum(middle_right);
@@ -629,9 +818,9 @@ void drawNumber(Zone z) {
   canvas.setFont(&fonts::Font8);
   canvas.setTextDatum(middle_center);
   canvas.setTextColor(fg);
-  canvas.drawString(numberText(z), W / 2, 118);
-  drawUnit(z, W / 2, 186, muted);
-  canvas.fillRoundRect(16, 212, W - 32, 14, 7, zoneColor(z));
+  canvas.drawString(numberText(z), W / 2, sy(118));
+  drawUnit(z, W / 2, sy(186), muted);
+  canvas.fillRoundRect(16, sy(212), W - 32, 14, 7, zoneColor(z));
 }
 
 // Screen 3: big number with a coloured bar and a marker.
@@ -643,10 +832,10 @@ void drawBar(Zone z) {
   canvas.setFont(&fonts::Font8);
   canvas.setTextDatum(middle_center);
   canvas.setTextColor(fg);
-  canvas.drawString(numberText(z), W / 2, 104);
-  drawUnit(z, W / 2, 162, muted);
+  canvas.drawString(numberText(z), W / 2, sy(104));
+  drawUnit(z, W / 2, sy(162), muted);
 
-  const int x0 = 16, bw = W - 32, y0 = 192, bh = 26;
+  const int x0 = 16, bw = W - 32, y0 = sy(192), bh = 26;
   int xY = x0 + fracOf(YELLOW_AT) * bw, xG = x0 + fracOf(GREEN_AT) * bw;
   canvas.fillRoundRect(x0, y0, bw, bh, 8, rgb(63, 185, 80));
   canvas.fillRect(x0 + 8, y0, xG - x0 - 8, bh, rgb(245, 184, 61));
@@ -667,10 +856,10 @@ void drawBlock(Zone z) {
   canvas.setFont(&fonts::FreeSansBold18pt7b);
   canvas.drawString(zoneLabel(z), W / 2, 36);
   canvas.setFont(&fonts::Font8);                       // large digits
-  canvas.drawString(numberText(z), W / 2, 124);
+  canvas.drawString(numberText(z), W / 2, sy(124));
   canvas.setFont(&fonts::FreeSansBold12pt7b);
-  canvas.drawString(z == Z_OFF && lastError.length() ? lastError : String("inHg"), W / 2, 208);
-  if (z != Z_OFF) drawClimate(314, 226, fg);
+  canvas.drawString(z == Z_OFF && lastError.length() ? lastError : String("inHg"), W / 2, sy(208));
+  if (z != Z_OFF) drawClimate(314, H - 14, fg);
 }
 
 // ---------- clock, shown while the vacuum is off ----------
@@ -702,9 +891,13 @@ void drawClock(Zone z) {
   // and date move up a little to sit in the middle.
   float ct, ch;
   bool climate = climateNow(ct, ch);
-  int yClimate = up ? 62 : 40;
-  int yTime    = up ? (climate ? 150 : 110) : (climate ? 110 : 80);
-  int yDate    = up ? (climate ? 214 : 176) : (climate ? 170 : 144);
+  int yClimate = sy(up ? 62 : 40);
+  int yTime    = sy(up ? (climate ? 150 : 110) : (climate ? 110 : 80));
+  int yDate    = sy(up ? (climate ? 214 : 176) : (climate ? 170 : 144));
+  if (!up && H < 240) {               // lying, with the strip under it: keep the time clear of the date
+    yTime = climate ? 89 : 72;
+    yDate = climate ? 158 : 138;
+  }
   drawClimateAt(W / 2, yClimate, fg, &fonts::FreeSansBold18pt7b, true);
 
   String t = clockText();
@@ -754,7 +947,7 @@ void uprightUnit(Zone z, int y, uint16_t color) {
 }
 
 void drawDialUpright(Zone z) {
-  const int cx = W / 2, cy = 168, rOut = 114, rIn = 94;
+  const int cx = W / 2, cy = sy(168), rOut = cy - 38 < 114 ? cy - 38 : 114, rIn = rOut - 20;
   uint16_t bg = rgb(18, 26, 34), fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
   canvas.fillScreen(bg);
   drawStatus(z, fg);
@@ -769,7 +962,8 @@ void drawDialUpright(Zone z) {
     canvas.drawString(String(v), cx + cos(a) * (rIn - 24), cy + sin(a) * (rIn - 24));
   }
   float a = dialDeg(z == Z_OFF ? 0 : fracOf(inHg)) * DEG_TO_RAD;
-  float tx = cx + cos(a) * 82, ty = cy + sin(a) * 82;
+  float needle = rOut * 82.0f / 114.0f;
+  float tx = cx + cos(a) * needle, ty = cy + sin(a) * needle;
   float px = -sin(a) * 6, py = cos(a) * 6;
   canvas.fillTriangle(tx, ty, cx + px, cy + py, cx - px, cy - py, fg);
   canvas.fillCircle(cx, cy, 10, fg);
@@ -777,29 +971,29 @@ void drawDialUpright(Zone z) {
   canvas.setFont(&fonts::FreeSansBold24pt7b);
   canvas.setTextDatum(middle_center);
   canvas.setTextColor(fg);
-  canvas.drawString(numberText(z), W / 2, 222);
-  uprightUnit(z, 262, muted);
-  drawClimate(W - 8, 302, muted);
+  canvas.drawString(numberText(z), W / 2, sy(222));
+  uprightUnit(z, sy(262), muted);
+  drawClimate(W - 8, sy(302), muted);
 }
 
 void drawNumberUpright(Zone z) {
   uint16_t bg = rgb(18, 26, 34), fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
   canvas.fillScreen(bg);
   drawStatus(z, fg);
-  uprightNumber(z, 138, fg);
-  uprightUnit(z, 206, muted);
-  drawClimate(W - 8, 256, muted);
-  canvas.fillRoundRect(12, 288, W - 24, 16, 8, zoneColor(z));
+  uprightNumber(z, sy(138), fg);
+  uprightUnit(z, sy(206), muted);
+  drawClimate(W - 8, sy(256), muted);
+  canvas.fillRoundRect(12, sy(288), W - 24, 16, 8, zoneColor(z));
 }
 
 void drawBarUpright(Zone z) {
   uint16_t bg = rgb(18, 26, 34), fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
   canvas.fillScreen(bg);
   drawStatus(z, fg);
-  uprightNumber(z, 118, fg);
-  uprightUnit(z, 184, muted);
+  uprightNumber(z, sy(118), fg);
+  uprightUnit(z, sy(184), muted);
 
-  const int x0 = 12, bw = W - 24, y0 = 222, bh = 28;
+  const int x0 = 12, bw = W - 24, y0 = sy(222), bh = 28;
   int xY = x0 + fracOf(YELLOW_AT) * bw, xG = x0 + fracOf(GREEN_AT) * bw;
   canvas.fillRoundRect(x0, y0, bw, bh, 8, rgb(63, 185, 80));
   canvas.fillRect(x0 + 8, y0, xG - x0 - 8, bh, rgb(245, 184, 61));
@@ -808,7 +1002,7 @@ void drawBarUpright(Zone z) {
   int xm = x0 + (z == Z_OFF ? 0 : fracOf(inHg)) * bw;
   canvas.fillRoundRect(xm - 5, y0 - 8, 10, bh + 16, 4, bg);
   canvas.fillRoundRect(xm - 3, y0 - 6, 6, bh + 12, 3, fg);
-  drawClimate(W - 8, 296, muted);
+  drawClimate(W - 8, sy(296), muted);
 }
 
 void drawBlockUpright(Zone z) {
@@ -818,14 +1012,17 @@ void drawBlockUpright(Zone z) {
   canvas.setTextColor(fg);
   canvas.setTextDatum(middle_center);
   canvas.setFont(&fonts::FreeSansBold18pt7b);
-  canvas.drawString(zoneLabel(z), W / 2, 52);
-  uprightNumber(z, 150, fg);
-  uprightUnit(z, 232, fg);
-  if (z != Z_OFF) drawClimate(W - 8, 296, fg);
+  canvas.drawString(zoneLabel(z), W / 2, sy(52));
+  uprightNumber(z, sy(150), fg);
+  uprightUnit(z, sy(232), fg);
+  if (z != Z_OFF) drawClimate(W - 8, sy(296), fg);
 }
 
 void draw() {
   Zone z = zoneNow();
+  // The page is drawn a little shorter when the strip is shown under it.
+  int strip = stripHeight();
+  H -= strip;
   if (clockMode()) drawClock(z);
   else if (portrait()) switch (screenStyle) {
     case 1:  drawNumberUpright(z); break;
@@ -839,6 +1036,8 @@ void draw() {
     case 3:  drawBlock(z);  break;
     default: drawDial(z);   break;
   }
+  H += strip;
+  if (strip) drawStrip(H - strip, strip);
   // The battery goes on every page. On the colour block it takes that page's text colour.
   bool block = !clockMode() && screenStyle == 3;
   uint16_t ink = block ? ((z == Z_GREEN || z == Z_YELLOW) ? rgb(11, 20, 16) : rgb(255, 255, 255)) : rgb(154, 167, 179);
@@ -1039,6 +1238,7 @@ void loop() {
   if (now - lastPollMs >= POLL_MS) {
     lastPollMs = now;
     pollGauge();
+    pollPower(now);
     climateStep();
     batteryStep();
     draw();
