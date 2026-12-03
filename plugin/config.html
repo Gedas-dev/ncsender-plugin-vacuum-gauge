@@ -166,17 +166,83 @@
   .vg-btn:hover { border-color: var(--color-accent, #1abc9c); }
   .vg-btn.vg-primary { background: var(--color-accent, #1abc9c); border-color: var(--color-accent, #1abc9c); color: #fff; }
   .vg-msg { font-size: 0.82rem; color: var(--color-text-secondary, #9aa7b3); }
-  .vg-fw-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 9px 0; border-bottom: 1px solid var(--color-border, #3a4652); }
-  .vg-fw-row:last-child { border-bottom: 0; }
-  .vg-fw-name { font-weight: 600; font-size: 0.9rem; min-width: 0; }
-  .vg-fw-name small { display: block; font-weight: 400; font-size: 0.76rem; color: var(--color-text-secondary, #9aa7b3); }
-  .vg-fw-ver { font-size: 0.85rem; font-variant-numeric: tabular-nums; color: var(--color-text-secondary, #9aa7b3); margin-left: auto; text-align: right; }
-  .vg-fw-ver b { color: var(--color-text-primary, inherit); }
-  .vg-fw-row .vg-btn { padding: 6px 12px; }
-  .vg-fw-row .vg-btn:disabled { opacity: 0.45; cursor: default; }
-  .vg-fw-err { flex: 1 1 100%; font-size: 0.78rem; color: #e5484d; }
-  .vg-fw-ok { flex: 1 1 100%; font-size: 0.78rem; color: #3fb950; }
-  .vg-fw a { color: var(--color-accent, #1abc9c); }
+  /* Firmware: a short summary in the settings, and a panel laid out like
+     ncSender's own Accessories window (device list left, cards right). */
+  .vg-root { position: relative; }
+  .vg-fw-sum { display: grid; gap: 6px; }
+  .vg-root .vg-fw-line { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border-radius: var(--radius-small, 10px);
+    border: 1px solid var(--color-border, #3a4652); background: var(--color-surface-muted, #202a38); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .vg-root .vg-fw-line:hover { border-color: var(--color-accent, #4092f6); }
+  .vg-fw-line b { font-weight: 600; font-size: 0.88rem; }
+  .vg-fw-line .vg-fw-v { margin-left: auto; font-size: 0.8rem; color: var(--color-text-secondary, #9aa7b3); white-space: nowrap; }
+  .vg-fw-line .vg-fw-v.vg-new { color: var(--color-accent, #4092f6); font-weight: 600; }
+  .vg-fw-line .vg-fw-v.vg-usb { color: #f5b83d; }
+  .vg-led { width: 9px; height: 9px; border-radius: 50%; flex: none; background: #7d8a96; }
+  .vg-led.vg-ok { background: #3fb950; } .vg-led.vg-new { background: var(--color-accent, #4092f6); }
+  .vg-led.vg-usb { background: #f5b83d; } .vg-led.vg-bad { background: #e5484d; }
+  .vg-led.vg-busy { background: var(--color-accent, #4092f6); animation: vg-blink 1s ease-in-out infinite; }
+  .vg-fw-open { margin-top: 10px; }
+
+  .vg-acc { position: absolute; inset: 0; z-index: 20; display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 460px;
+    background: var(--color-surface, #1a222e); border-radius: inherit; overflow: hidden; }
+  .vg-acc[hidden] { display: none; }
+  .vg-acc-side { display: flex; flex-direction: column; border-right: 1px solid var(--color-border, #3a4652); padding: 22px 14px 18px; min-height: 0; }
+  .vg-acc-kicker { padding: 0 8px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; color: var(--color-accent, #4092f6); }
+  .vg-acc-title { padding: 2px 8px 16px; font-size: 1.25rem; font-weight: 700; border-bottom: 1px solid var(--color-border, #3a4652); margin-bottom: 12px; }
+  .vg-acc-list { display: grid; gap: 6px; overflow-y: auto; min-height: 0; }
+  .vg-root .vg-acc-item { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-radius: 12px; border: 2px solid transparent;
+    background: none; color: inherit; font: inherit; font-size: 1rem; text-align: left; cursor: pointer; }
+  .vg-root .vg-acc-item:hover { background: var(--color-surface-muted, #202a38); }
+  .vg-root .vg-acc-item.vg-sel { background: var(--color-surface-muted, #202a38); border-color: var(--color-accent, #4092f6); font-weight: 700; }
+  .vg-root .vg-acc-item small { display: block; font-size: 0.76rem; font-weight: 400; color: var(--color-text-secondary, #9aa7b3); }
+  .vg-acc-empty { padding: 10px 14px; font-size: 0.85rem; color: var(--color-text-secondary, #9aa7b3); line-height: 1.45; }
+  .vg-acc-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--color-border, #3a4652); }
+  .vg-acc-foot .vg-btn { width: 100%; padding: 12px; font-size: 1rem; }
+  .vg-acc-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; }
+  .vg-acc-head { display: flex; align-items: flex-start; gap: 16px; padding: 22px 26px 18px; border-bottom: 1px solid var(--color-border, #3a4652); }
+  .vg-acc-head h2 { margin: 0 0 10px; font-size: 1.6rem; }
+  .vg-acc-head .vg-btn { margin-left: auto; padding: 12px 22px; font-size: 1rem; }
+  .vg-btn:disabled { opacity: 0.45; cursor: default; }
+  .vg-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .vg-pill { padding: 4px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: var(--color-surface-muted, #202a38); border: 1px solid var(--color-border, #3a4652); }
+  .vg-pill.vg-ok { color: #3fb950; background: rgba(63, 185, 80, 0.12); border-color: rgba(63, 185, 80, 0.25); }
+  .vg-pill.vg-bad { color: #e5484d; background: rgba(229, 72, 77, 0.12); border-color: rgba(229, 72, 77, 0.25); }
+  .vg-pill.vg-usb { color: #f5b83d; background: rgba(245, 184, 61, 0.12); border-color: rgba(245, 184, 61, 0.25); }
+  .vg-pill.vg-new { color: var(--color-accent, #4092f6); background: rgba(64, 146, 246, 0.12); border-color: rgba(64, 146, 246, 0.3); }
+  .vg-acc-banner { margin: 18px 26px 0; padding: 12px 16px; border-radius: 12px; font-size: 0.9rem; line-height: 1.45;
+    background: rgba(245, 184, 61, 0.1); border: 1px solid rgba(245, 184, 61, 0.3); color: #f5b83d; }
+  .vg-acc-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; padding: 22px 26px 26px; }
+  .vg-card { border: 1px solid var(--color-border, #3a4652); border-radius: 16px; padding: 22px 26px; min-width: 0; background: var(--color-surface, #1a222e); }
+  .vg-card.vg-wide { grid-column: 1 / -1; }
+  .vg-card-k { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.1em; color: var(--color-text-secondary, #9aa7b3); text-transform: uppercase; }
+  .vg-card-big { margin-top: 6px; font-size: 2.1rem; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+  .vg-card-big.vg-ok { color: #3fb950; } .vg-card-big.vg-bad { color: #e5484d; } .vg-card-big.vg-usb { color: #f5b83d; } .vg-card-big.vg-new { color: var(--color-accent, #4092f6); }
+  .vg-card-sub { margin-top: 4px; font-size: 1rem; color: var(--color-text-secondary, #9aa7b3); }
+  .vg-card h3 { margin: 0 0 12px; font-size: 1.3rem; }
+  .vg-card p { margin: 0 0 10px; font-size: 0.98rem; line-height: 1.5; color: var(--color-text-secondary, #9aa7b3); }
+  .vg-card p b { color: var(--color-text-primary, #e8edf2); }
+  .vg-card a { color: var(--color-accent, #4092f6); }
+  .vg-card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; font-size: 0.95rem; }
+  .vg-card dt { color: var(--color-text-secondary, #9aa7b3); } .vg-card dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .vg-prog { height: 12px; margin: 14px 0 8px; border-radius: 6px; background: var(--color-border, #3a4652); overflow: hidden; }
+  .vg-prog i { display: block; height: 100%; background: var(--color-accent, #4092f6); transition: width 0.4s; }
+  .vg-prog.vg-ok i { background: #3fb950; }
+  .vg-prog.vg-run i { width: 35% !important; animation: vg-slide 1.4s ease-in-out infinite; }
+  @keyframes vg-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+  @media (max-width: 900px) {
+    .vg-acc { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .vg-acc-side { border-right: 0; border-bottom: 1px solid var(--color-border, #3a4652); padding: 14px 12px 10px; }
+    .vg-acc-title { border-bottom: 0; margin-bottom: 4px; padding-bottom: 6px; }
+    .vg-acc-list { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; }
+    .vg-root .vg-acc-item { padding: 9px 12px; font-size: 0.92rem; }
+    .vg-acc-foot { position: absolute; top: 12px; right: 12px; margin: 0; padding: 0; border: 0; }
+    .vg-acc-foot .vg-btn { width: auto; padding: 8px 16px; font-size: 0.9rem; }
+    .vg-acc-head { padding: 16px; flex-wrap: wrap; } .vg-acc-head h2 { font-size: 1.3rem; }
+    .vg-acc-head .vg-btn { margin-left: 0; }
+    .vg-acc-banner { margin: 14px 16px 0; }
+    .vg-acc-cards { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px; }
+    .vg-card { padding: 16px 18px; } .vg-card-big { font-size: 1.7rem; }
+  }
   .vg-note { margin-top: 14px; font-size: 0.78rem; color: var(--color-text-secondary, #9aa7b3); line-height: 1.45; }
 </style>
 
@@ -348,10 +414,21 @@
       <div class="vg-fw" id="vg-fw">
         <hr class="vg-sep">
         <h4>Firmware updates</h4>
-        <div id="vg-fw-list"><div class="vg-note">Looking for the gauge and the shop screens...</div></div>
+        <div class="vg-fw-sum" id="vg-fw-list"><div class="vg-note">Looking for the gauge and the shop screens...</div></div>
+        <button class="vg-btn vg-fw-open" id="vg-fw-open" type="button">Open firmware updates</button>
         <div class="vg-note" id="vg-fw-note"></div>
       </div>
     </div>
+  </div>
+
+  <div class="vg-acc" id="vg-acc" hidden role="dialog" aria-label="Firmware updates">
+    <div class="vg-acc-side">
+      <div class="vg-acc-kicker">VACUUM GAUGE</div>
+      <div class="vg-acc-title">Firmware</div>
+      <div class="vg-acc-list" id="vg-acc-list"></div>
+      <div class="vg-acc-foot"><button class="vg-btn vg-primary" id="vg-acc-close" type="button">Close</button></div>
+    </div>
+    <div class="vg-acc-main" id="vg-acc-main"></div>
   </div>
 </div>
 
@@ -1101,40 +1178,143 @@
     downloading: 'Downloading...', sending: 'Sending - keep it switched on', restarting: 'Restarting...',
     offline: 'Not answering', unknown: "Can't check for a newer version"
   };
+  // What each state looks like: the dot, the pill and the line in the summary.
+  function fwLook(d) {
+    switch (d.state) {
+      case 'available': return { cls: 'vg-new', pill: 'Update available', line: d.fw + ' → ' + d.latest };
+      case 'current': return { cls: 'vg-ok', pill: 'Up to date', line: d.fw + ' · up to date' };
+      case 'usb': return { cls: 'vg-usb', pill: 'Needs one USB flash', line: (d.fw ? d.fw + ' · ' : '') + 'needs one USB flash' };
+      case 'downloading': case 'sending': case 'restarting':
+        return { cls: 'vg-busy', pill: 'Updating', line: FW_STATES[d.state] + (d.pct > 0 && d.state === 'sending' ? ' ' + d.pct + '%' : '') };
+      case 'offline': return { cls: 'vg-bad', pill: 'Not answering', line: 'not answering' };
+      default: return { cls: '', pill: "Can't check", line: (d.fw ? d.fw + ' · ' : '') + "can't check for a newer version" };
+    }
+  }
+  // The web flasher's address, only ever an https page.
+  function fwFlasher(r) {
+    var u = r && typeof r.flasher === 'string' ? r.flasher : '';
+    return /^https:\/\/[^\s"'<>]+$/.test(u) ? u : 'https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/';
+  }
+  function fwNotes(r) {
+    var notes = fw.startErr ? [fw.startErr + '.'] : [];
+    if (!r.canSend) notes.push("This ncSender version can't send firmware. Use the web flasher.");
+    else if (r.blocked) notes.push(r.blocked + '. Updates wait until the job has finished.');
+    if (r.listError) notes.push(r.listError + ' (needs internet on the ncSender computer).');
+    else if (r.checking) notes.push('Checking for new versions...');
+    return notes;
+  }
   function fwRender(r) {
     var list = $('vg-fw-list'), note = $('vg-fw-note');
     if (!list) return;
     if (!r || !r.devices) {
       list.innerHTML = '<div class="vg-note">Firmware updates need the plugin running in ncSender.</div>';
       note.textContent = '';
+      fw.last = null;
+      fwPanel();
       return;
     }
     fw.last = r;
-    var busy = r.devices.some(function (d) { return d.state === 'downloading' || d.state === 'sending' || d.state === 'restarting'; });
     var html = '';
     r.devices.forEach(function (d) {
-      var ver = '';
-      if (d.state === 'available') ver = fwEsc(d.fw) + ' &rarr; <b>' + fwEsc(d.latest) + '</b>';
-      else if (d.state === 'current') ver = '<b>' + fwEsc(d.fw) + '</b> &middot; up to date';
-      else if (d.state === 'usb') ver = (d.fw ? fwEsc(d.fw) + ' &middot; ' : '') + 'needs one USB flash';
-      else ver = fwEsc(FW_STATES[d.state] || '') + (d.fw ? ' &middot; ' + fwEsc(d.fw) : '');
-      var btn = d.state === 'available'
-        ? '<button class="vg-btn vg-primary" type="button" data-fw="' + fwEsc(d.id) + '"' + (busy || r.blocked || !r.canSend ? ' disabled' : '') + '>Update</button>' : '';
-      html += '<div class="vg-fw-row"><span class="vg-fw-name">' + fwEsc(d.name) + '<small>' + fwEsc(d.ip || '') + '</small></span>' +
-        '<span class="vg-fw-ver">' + ver + '</span>' + btn +
-        (d.error ? '<span class="vg-fw-err">' + fwEsc(d.error) + '</span>' : '') +
-        (d.done === true ? '<span class="vg-fw-ok">Updated to ' + fwEsc(d.fw) + '.</span>' : '') +
-        (d.state === 'usb' ? '<span class="vg-fw-err" style="color:inherit;opacity:.75">Flash it once with the <a href="' + fwEsc(r.flasher) + '" target="_blank" rel="noopener">web flasher</a>; after that it updates from here.</span>' : '') +
-        '</div>';
+      var look = fwLook(d);
+      html += '<button class="vg-fw-line" type="button" data-sel="' + fwEsc(d.id) + '"><span class="vg-led ' + look.cls + '"></span><b>' + fwEsc(d.name) +
+        '</b><span class="vg-fw-v ' + (look.cls === 'vg-new' || look.cls === 'vg-usb' ? look.cls : '') + '">' + fwEsc(look.line) + '</span></button>';
     });
     list.innerHTML = html || '<div class="vg-note">No gauge answering yet.</div>';
-    var notes = [];
-    if (!r.canSend) notes.push("This ncSender version can't send firmware. Use the web flasher.");
-    else if (r.blocked) notes.push(r.blocked + '. Updates wait until the job has finished.');
-    if (r.listError) notes.push(r.listError + ' (needs internet on the ncSender computer).');
-    else if (r.checking) notes.push('Checking for new versions...');
+    var notes = fwNotes(r);
     if (r.devices.length && !r.devices.some(function (d) { return d.id !== 'gauge'; })) notes.push('Shop screens show up here while they are switched on.');
     note.textContent = notes.join(' ');
+    fwPanel();
+  }
+
+  // ---- the panel ----
+  function fwOpen(id) {
+    if (id) fw.sel = id;
+    $('vg-acc').hidden = false;
+    fwPanel();
+    fwPoll();
+  }
+  function fwClose() { $('vg-acc').hidden = true; }
+  function fwPanel() {
+    if ($('vg-acc').hidden) return;
+    var r = fw.last, devs = r && r.devices ? r.devices : [];
+    var sel = devs.filter(function (d) { return d.id === fw.sel; })[0] || devs[0] || null;
+    if (sel) fw.sel = sel.id;
+    var side = '';
+    devs.forEach(function (d) {
+      side += '<button class="vg-acc-item' + (d === sel ? ' vg-sel' : '') + '" type="button" data-sel="' + fwEsc(d.id) + '"><span class="vg-led ' + fwLook(d).cls + '"></span><span>' +
+        fwEsc(d.name) + '<small>' + fwEsc(d.ip || '') + '</small></span></button>';
+    });
+    if (r && r.devices && !devs.some(function (d) { return d.id !== 'gauge'; })) side += '<div class="vg-acc-empty">Shop screens show up here while they are switched on.</div>';
+    if (!r) side = '<div class="vg-acc-empty">Firmware updates need the plugin running in ncSender.</div>';
+    else if (!devs.length) side = '<div class="vg-acc-empty">No gauge answering yet.</div>';
+    setHtml('vg-acc-list', side);
+
+    var main = '';
+    if (sel) {
+      var look = fwLook(sel), busyAny = devs.some(function (d) { return d.state === 'downloading' || d.state === 'sending' || d.state === 'restarting'; });
+      var busy = sel.state === 'downloading' || sel.state === 'sending' || sel.state === 'restarting';
+      var online = sel.state !== 'offline';
+      var canUpdate = sel.state === 'available' && !busyAny && !r.blocked && r.canSend;
+      main += '<div class="vg-acc-head"><div><h2>' + fwEsc(sel.name) + '</h2><div class="vg-pills">' +
+        '<span class="vg-pill ' + (online ? 'vg-ok' : 'vg-bad') + '">' + (busy && sel.state === 'restarting' ? 'Restarting' : online ? 'Connected' : 'Not answering') + '</span>' +
+        '<span class="vg-pill">WiFi</span>' +
+        (look.cls === 'vg-new' || look.cls === 'vg-usb' ? '<span class="vg-pill ' + look.cls + '">' + fwEsc(look.pill) + '</span>' : '') +
+        '</div></div>' +
+        (sel.state === 'available' || busy ? '<button class="vg-btn vg-primary" type="button" data-fw="' + fwEsc(sel.id) + '"' + (canUpdate ? '' : ' disabled') + '>' +
+          (busy ? 'Updating...' : 'Update to ' + fwEsc(sel.latest)) + '</button>' : '') + '</div>';
+      var notes = fwNotes(r);
+      if (notes.length) main += '<div class="vg-acc-banner">' + fwEsc(notes.join(' ')) + '</div>';
+      main += '<div class="vg-acc-cards">';
+      main += '<div class="vg-card"><div class="vg-card-k">Connection</div><div class="vg-card-big ' + (online ? 'vg-ok' : 'vg-bad') + '">' +
+        (sel.state === 'restarting' ? 'Restarting' : online ? 'Connected' : 'Not answering') + '</div><div class="vg-card-sub">WiFi' + (sel.ip ? ' · ' + fwEsc(sel.ip) : '') + '</div></div>';
+      main += '<div class="vg-card"><div class="vg-card-k">Firmware</div><div class="vg-card-big">' + (sel.fw ? 'v' + fwEsc(sel.fw) : '–') + '</div><div class="vg-card-sub">' +
+        (sel.state === 'usb' ? (sel.fw ? 'No WiFi updates in this version' : 'Old firmware: it does not report its version')
+          : sel.latest ? 'Latest v' + fwEsc(sel.latest) : r.listError ? "Can't check for a newer version" : 'Checking for new versions...') + '</div></div>';
+      // The update card: what to do, how it is going, or how it ended.
+      var up = '';
+      if (busy) {
+        // ncSender reports no progress while it downloads or sends: then the bar just moves.
+        var known = sel.state === 'sending' && sel.pct > 0;
+        var bar = sel.state === 'restarting' ? ' vg-ok' : known ? '' : ' vg-run';
+        up = '<h3>' + fwEsc(FW_STATES[sel.state]) + '</h3><div class="vg-prog' + bar + '"><i style="width:' + (sel.state === 'restarting' ? 100 : known ? sel.pct : 35) + '%"></i></div>' +
+          '<p>' + (known ? sel.pct + '% sent. ' : '') + 'Keep it switched on. ' + (sel.id === 'gauge' ? 'The vacuum reading is back in about a minute.' : 'The screen comes back by itself.') + '</p>';
+      } else if (sel.error) {
+        up = '<h3>The update did not finish</h3><p>' + fwEsc(/[.!?]$/.test(sel.error) ? sel.error : sel.error + '.') + '</p><p>The old firmware keeps running. Try again, or use the <a href="' + fwEsc(fwFlasher(r)) + '" target="_blank" rel="noopener">web flasher</a>.</p>';
+      } else if (sel.done === true) {
+        up = '<h3>Updated</h3><p>Now running <b>v' + fwEsc(sel.fw) + '</b>. Its WiFi and settings stayed.</p>';
+      } else if (sel.state === 'usb') {
+        up = '<h3>Needs one USB flash</h3><p>This firmware cannot update over WiFi yet. Flash it once with the <a href="' + fwEsc(fwFlasher(r)) + '" target="_blank" rel="noopener">web flasher</a> (USB cable, Chrome or Edge). After that it updates from here.</p>';
+      } else if (sel.state === 'available') {
+        up = '<h3>Version ' + fwEsc(sel.latest) + ' is ready</h3><p>ncSender downloads it and sends it to the ' + (sel.id === 'gauge' ? 'gauge' : 'screen') + ' over WiFi. ' +
+          (sel.id === 'gauge' ? 'The vacuum reading is gone for about a minute while it restarts.' : 'The screen restarts.') + ' Its WiFi and settings stay.</p>' +
+          (r.blocked ? '<p><b>' + fwEsc(r.blocked) + '.</b> Updates wait until the job has finished.</p>' : '');
+      } else if (sel.state === 'current') {
+        up = '<h3>Up to date</h3><p>Nothing to do. New versions show up here by themselves.</p>';
+      } else if (sel.state === 'offline') {
+        up = '<h3>Not answering</h3><p>Check that it is switched on and on the WiFi.</p>';
+      } else {
+        up = "<h3>Can't check for a newer version</h3><p>The ncSender computer needs internet to read the list of versions.</p>";
+      }
+      main += '<div class="vg-card vg-wide"><div class="vg-card-k">Update</div><div style="margin-top:10px">' + up + '</div></div>';
+      main += '<div class="vg-card vg-wide"><div class="vg-card-k">Device</div><dl style="margin-top:12px">' +
+        '<dt>Name</dt><dd>' + fwEsc(sel.name) + '</dd>' +
+        '<dt>Address</dt><dd>' + fwEsc(sel.ip || '–') + '</dd>' +
+        '<dt>Chip</dt><dd>' + fwEsc(sel.chip || '–') + '</dd>' +
+        '<dt>Updates</dt><dd>' + (sel.state === 'usb' ? 'USB only, until the first flash' : 'Over WiFi, checked before it is used') + '</dd></dl></div>';
+      main += '</div>';
+    } else {
+      main = '<div class="vg-acc-head"><div><h2>Firmware</h2></div></div><div class="vg-acc-cards"><div class="vg-card vg-wide"><p>' +
+        (r ? 'No gauge answering yet. Check the gauge address in the settings.' : 'Firmware updates need the plugin running in ncSender.') + '</p></div></div>';
+    }
+    setHtml('vg-acc-main', main);
+  }
+  // Redraw only what changed, so a click is never lost to a redraw.
+  function setHtml(id, html) {
+    var el = $(id);
+    if (el.getAttribute('data-html') === html) return;
+    el.innerHTML = html;
+    el.setAttribute('data-html', html);
   }
   function fwPoll() {
     if (!document.body.contains(root)) { clearInterval(fwTimer); return; }
@@ -1142,9 +1322,22 @@
     fw.busy = true;
     fwAsk({ action: 'updates' }).then(function (r) { fw.busy = false; if (document.body.contains(root)) fwRender(r); });
   }
-  var fwTimer = setInterval(fwPoll, 3000);
+  var fwTimer = setInterval(function () { if (!$('vg-acc').hidden || !fw.tick) fwPoll(); fw.tick = (fw.tick + 1) % 2; }, 1500);
+  fw.tick = 0;
   setTimeout(fwPoll, 400);
-  $('vg-fw-list').addEventListener('click', function (ev) {
+  $('vg-fw-open').addEventListener('click', function () { fwOpen(null); });
+  $('vg-acc-close').addEventListener('click', fwClose);
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !$('vg-acc').hidden && document.body.contains(root)) fwClose(); });
+  function fwSelect(ev) {
+    var s = ev.target && ev.target.closest ? ev.target.closest('[data-sel]') : null;
+    if (!s) return false;
+    fw.sel = s.getAttribute('data-sel');
+    if ($('vg-acc').hidden) fwOpen(fw.sel); else fwPanel();
+    return true;
+  }
+  $('vg-fw-list').addEventListener('click', fwSelect);
+  $('vg-acc-list').addEventListener('click', fwSelect);
+  $('vg-acc-main').addEventListener('click', function (ev) {
     var b = ev.target && ev.target.closest ? ev.target.closest('button[data-fw]') : null;
     if (!b || b.disabled) return;
     var id = b.getAttribute('data-fw');
@@ -1155,7 +1348,8 @@
     b.disabled = true;
     fwAsk({ action: 'update', id: id }).then(function (r) {
       if (r) fwRender(r);
-      if (r && r.started && !r.started.ok) $('vg-fw-note').textContent = r.started.error;
+      fw.startErr = r && r.started && !r.started.ok ? r.started.error : null;
+      if (fw.startErr) { $('vg-fw-note').textContent = fw.startErr; fwPanel(); }
     });
   });
 

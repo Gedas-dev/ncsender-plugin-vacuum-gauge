@@ -1,6 +1,6 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.8.1** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
+**Version 1.8.2** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
 
 A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressure sensor on the vacuum line, and a plugin shows the reading inside [ncSender](https://github.com/siganberg/ncSender). If the vacuum drops during a job, it can warn you, pause, or stop the job and raise Z.
 
@@ -43,9 +43,9 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 
 ## Firmware updates over WiFi
 
-After the first flash with a USB cable, the gauge and the shop displays update from ncSender. Open **Tools → Vacuum Gauge** and look under **Firmware updates**: each device shows its version and the newest one, and **Update** sends the new firmware to it.
+After the first flash with a USB cable, the gauge and the shop displays update from ncSender. Open **Tools → Vacuum Gauge** and look under **Firmware updates**: each device shows its version and the newest one. Click a device (or **Open firmware updates**) for the firmware panel, laid out like ncSender's Accessories window, and press **Update** to send the new firmware to it.
 
-![The Firmware updates list: a shop screen is updated, sent, restarted and shown as up to date](docs/updates-animation.gif)
+![The firmware panel: the CoreS3 Lite screen is updated from 1.14 to 1.15, the firmware is sent, the screen restarts and shows as updated](docs/updates-animation.gif?v=1.8.2)
 
 - The plugin downloads the firmware from this project's web flasher and sends it to the device over your network. The devices don't need internet.
 - Each device checks that the firmware is meant for it and that it arrived whole (a checksum) before using it. Its WiFi and other settings stay.
