@@ -1,3 +1,7 @@
 .DS_Store
 dist/
 tmp/
+# Arduino build output
+firmware/*/build/
+*.elf
+*.map

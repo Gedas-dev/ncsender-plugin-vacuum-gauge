@@ -1,4 +1,0 @@
-1.9
-firmware/vacdisplay5b-1.9/ESP32-S3/app.bin
-1370944
-00dc7b83dc49e07a50b60c2ffc03b345

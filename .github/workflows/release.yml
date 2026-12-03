@@ -86,10 +86,12 @@ jobs:
               --notes-file latest_release.md --repo "$GITHUB_REPOSITORY" dist/*
           fi
 
-      # Posts once per new version (not when an existing release is refreshed).
+      # Nothing is posted by a push. A version is announced only when asked:
+      # Actions > Run workflow > "Post this version to Discord", after the
+      # post's text has been read and approved.
       # The first bullet of latest_release.md is used as the headline.
       - name: Announce on Discord
-        if: success() && env.DISCORD_WEBHOOK_URL != '' && (steps.release.outputs.NEW == 'true' || inputs.announce)
+        if: success() && env.DISCORD_WEBHOOK_URL != '' && inputs.announce
         env:
           NAME: ${{ steps.info.outputs.NAME }}
           TAG: ${{ steps.info.outputs.TAG }}
@@ -101,6 +103,7 @@ jobs:
           [ -n "$SUBTITLE" ] && DESC="$SUBTITLE. $DESC"
           # The animation of this version (docs/window-animation.gif at the tag) is shown in the post.
           GIF="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TAG/docs/window-animation.gif"
+          [ -f docs/discord.gif ] && GIF="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TAG/docs/discord.gif"
           jq -n --arg title "🔌 $NAME $TAG Released!" --arg desc "$DESC" --arg url "$URL" --arg gif "$GIF" \
             '{embeds: [{title: $title, description: $desc, url: $url, color: 1941124,
               image: {url: $gif},

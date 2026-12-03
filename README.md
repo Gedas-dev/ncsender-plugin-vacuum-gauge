@@ -1,6 +1,6 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.7.2** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
+**Version 1.8.0** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
 
 A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressure sensor on the vacuum line, and a plugin shows the reading inside [ncSender](https://github.com/siganberg/ncSender). If the vacuum drops during a job, it can warn you, pause, or stop the job and raise Z.
 
@@ -18,8 +18,8 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 - **Pin = check on, unpin = off.** Unpin the mini gauge when you use clamps. Other choices under "Check the vacuum": *Pinned or display on*, *Always*, *Vacuum jobs only*.
 - **Start pump / Stop pump button**, when the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin is installed with a vacuum pump set up. Stop is locked while a job runs.
 - **Dial direction:** green on the left as standard, or turned round.
-- **Firmware updates over WiFi** for the gauge and the displays, from the plugin window or `http://<board address>/update`. Flash once with USB first.
 - **Shop displays** (optional) show the vacuum anywhere in the shop.
+- **Firmware updates over WiFi:** after the first USB flash, the gauge and the shop displays update from the plugin window. No cable, no flasher.
 
 ## Parts
 
@@ -39,8 +39,21 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 - Use the gauge's IP address (for example `192.168.1.50`), not the name `vac-gauge.local`. It is more reliable. Set a fixed address on the flasher page so it does not change.
 - No WiFi on the gauge? It starts its own network `VacGauge-Setup`. Join it with a phone and set the WiFi there. Hold the board's button for 5 seconds to erase the saved WiFi.
 - Other ESP32, S2, S3, C3 and C6 boards work too: choose yours under **Board and pins** in the flasher.
-- **Updates later:** after the first USB flash, press **Update** under **Firmware** in the plugin window. The board downloads the new firmware, checks it and restarts, keeping your settings. Not while a job is running.
-- Prefer Arduino? The sources are in [`firmware/`](firmware). For WiFi updates on the gauge, choose the partition scheme "Minimal SPIFFS (1.9MB APP with OTA)".
+- Prefer Arduino? The sources are in [`firmware/`](firmware).
+
+## Firmware updates over WiFi
+
+After the first flash with a USB cable, the gauge and the shop displays update from ncSender. Open **Tools → Vacuum Gauge** and look under **Firmware updates**: each device shows its version and the newest one, and **Update** sends the new firmware to it.
+
+![The Firmware updates list: a shop screen is updated, sent, restarted and shown as up to date](docs/updates-animation.gif)
+
+- The plugin downloads the firmware from this project's web flasher and sends it to the device over your network. The devices don't need internet.
+- Each device checks that the firmware is meant for it and that it arrived whole (a checksum) before using it. Its WiFi and other settings stay.
+- Never while a job is running or paused. One device at a time.
+- The gauge's reading is gone for about a minute while it restarts.
+- Shop displays are listed while they are switched on and reading the gauge.
+- Needs gauge 1.11, CoreS3 display 1.15 or Waveshare display 1.10 or newer, flashed once with the web flasher. Older firmware, and the 1.8.0-beta.1 test firmware, shows **needs one USB flash** or refuses the update: flash it once more with USB.
+- Needs internet on the ncSender computer, to fetch the firmware.
 
 ## Shop display (optional)
 

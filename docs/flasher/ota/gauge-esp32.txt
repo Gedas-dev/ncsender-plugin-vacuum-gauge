@@ -1,4 +1,0 @@
-1.10
-firmware/vacgauge-1.10/ESP32/app.bin
-1247968
-f436bd19c4f13619bbd7f6f2632d2b24

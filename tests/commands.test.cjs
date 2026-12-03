@@ -256,138 +256,6 @@ test('bug hunt: hold and park say so when the machine is already on hold', () =>
   }
 });
 
-// A world with a gauge and displays that answer the firmware update API.
-// Each board: { fw, ota, state, latest, up }; up=false means it is restarting.
-function fwWorld(opt) {
-  opt = opt || {};
-  const w = { now: 2e9, sent: [], stops: 0, notices: [], reqs: [], state: { machineStatus: 'Idle', jobStatus: null, mpos: { x: -1, z: -1 } },
-    boards: { 'http://192.168.1.50': { fw: '1.10', ota: true, state: 'idle', latest: '1.11', up: true, name: 'Vacuum gauge' } },
-    displayList: [] };
-  const reply = (b, code) => ({ ok: code === 200, status: code, body: JSON.stringify({ fw: b.fw, kind: 'x', name: b.name || 'Board', state: b.state,
-    progress: b.progress || 0, message: b.message || '', latest: b.latest }) });
-  const pc = {
-    setInterval() {},
-    http: { request(o, cb) {
-      w.reqs.push({ url: o.url, method: o.method || 'GET', headers: o.headers || null });
-      const m = /^(http:\/\/[^\/]+)(\/.*)$/.exec(o.url), b = m && w.boards[m[1]];
-      if (o.url.indexOf('safeZHeight') >= 0) { cb({ ok: true, status: 200, body: '{"value":-5}' }); return true; }
-      if (m && m[2] === '/api/vacuum') {
-        if (!b || !b.up) { cb({ ok: false, status: 0, error: 'Timed out' }); return true; }
-        if (b.state === 'installing') { cb({ ok: false, status: 503, body: '{"error":"updating firmware"}' }); return true; }
-        cb({ ok: true, status: 200, body: JSON.stringify(Object.assign({ inHg: -20, fw: b.fw, displays: w.displayList.length, displayList: w.displayList }, b.ota ? { ota: true } : {})) });
-        return true;
-      }
-      if (!b || !b.up) { cb({ ok: false, status: 0, error: 'Timed out' }); return true; }
-      if (!b.ota) { cb({ ok: false, status: 404, body: '{"error":"not found"}' }); return true; }
-      if (m[2] === '/api/update') { cb(reply(b, 200)); return true; }
-      const hdr = o.headers && o.headers['X-VacGauge-Update'] === '1';
-      if (!hdr) { cb({ ok: false, status: 403, body: '{"error":"missing header"}' }); return true; }
-      if (m[2] === '/api/update/check') { b.checked = (b.checked || 0) + 1; cb(reply(b, 200)); return true; }
-      if (m[2] === '/api/update/install') {
-        if (b.refuse) { b.state = 'failed'; b.message = 'Cannot reach GitHub'; cb(reply(b, 200)); return true; }
-        b.state = 'installing'; b.installs = (b.installs || 0) + 1; cb(reply(b, 200)); return true;
-      }
-      cb({ ok: false, status: 404, body: '{}' }); return true;
-    } },
-    sendCommand(c) { w.sent.push(c); }, stopJob() { w.stops++; w.sent.push('STOPJOB'); },
-    showNotice(t) { w.notices.push(t); }, getServerState() { return w.state; }, getFirmwareSetting() { return null; },
-    overlay: { set() {}, show() {}, hide() {} }
-  };
-  const ctx = vm.createContext({ pluginContext: pc, Date: { now: () => w.now } });
-  vm.runInContext(SRC, ctx);
-  w.run = (code) => vm.runInContext(code, ctx);
-  ctx.__c = Object.assign({ device: '192.168.1.50', guardMode: 'stop', checkWhen: 'always' }, opt.cfg || {});
-  w.run('buildInitialConfig(__c)');
-  w.poll = () => { w.now += 600; w.run('vgPoll(Date.now())'); };
-  w.list = () => { w.now += 1600; ctx.__p = { action: 'firmware' }; return w.run('onRequest(__p)'); };
-  w.update = (key) => { ctx.__p = { action: 'firmwareUpdate', key }; return w.run('onRequest(__p)'); };
-  w.poll();
-  return w;
-}
-
-test('firmware: the gauge and its displays are listed, with the newest version', () => {
-  const w = fwWorld();
-  w.boards['http://192.168.1.61'] = { fw: '1.12', ota: true, state: 'idle', latest: '1.12', up: true };
-  w.displayList = [{ ip: '192.168.1.61', fw: '1.12', kind: 'cores3' }, { ip: '192.168.1.62', fw: '', kind: '' }];
-  w.poll();
-  w.list(); w.list(); const r = w.list();
-  eq(r.boards.map((b) => [b.label, b.address, b.fw, b.ota, b.latest, b.newer]), [
-    ['Gauge', '192.168.1.50', '1.10', true, '1.11', true],
-    ['Display (CoreS3)', '192.168.1.61', '1.12', true, '1.12', false],
-    ['Display', '192.168.1.62', null, false, null, false]]);
-  ok(!w.reqs.some((q) => q.url.indexOf('192.168.1.62/api/update') >= 0), 'an old display is not asked');
-  ok(w.reqs.filter((q) => /\/api\/update\/check$/.test(q.url)).every((q) => q.method === 'POST' && q.headers['X-VacGauge-Update'] === '1'), 'checks carry the header');
-  eq(w.sent, [], 'nothing is sent to the machine');
-});
-
-test('firmware: the gauge list of displays cannot point the plugin elsewhere', () => {
-  const w = fwWorld();
-  w.displayList = [{ ip: '8.8.8.8', fw: '1.12', kind: 'cores3' }, { ip: '192.168.1.61/evil', fw: '1', kind: 'a' }, { ip: 'localhost' }, null, 5,
-    { ip: '192.168.1.61', fw: '1.12"><b', kind: '<script>' }, { ip: '192.168.1.61', fw: '1.12', kind: 'cores3' },
-    { ip: '10.0.0.2' }, { ip: '10.0.0.3' }, { ip: '10.0.0.4' }, { ip: '10.0.0.5' }, { ip: '10.0.0.6' }, { ip: '10.0.0.7' }];
-  w.poll();
-  const list = w.run('JSON.stringify(VG.displayList)');
-  eq(JSON.parse(list).map((d) => d.ip), ['192.168.1.61', '10.0.0.2', '10.0.0.3', '10.0.0.4', '10.0.0.5', '10.0.0.6'], 'private, unique, at most six');
-  eq(JSON.parse(list)[0], { ip: '192.168.1.61', fw: '', kind: '' }, 'odd text is dropped');
-  for (const key of ['http://8.8.8.8', 'http://example.com', 'http://192.168.1.99', '__proto__', 'constructor', 5, null, undefined, {}]) {
-    eq(w.update(key).ok, false, JSON.stringify(key) + ' is refused');
-  }
-  ok(!w.reqs.some((q) => /8\.8\.8\.8|example|192\.168\.1\.99/.test(q.url)), 'no request to an unknown host');
-});
-
-test('firmware: an update is refused while a job runs, is paused, or the stop sequence runs', () => {
-  for (const [jobStatus, seq] of [['running', false], ['paused', false], [null, true]]) {
-    const w = fwWorld();
-    w.list(); w.list();
-    w.state.jobStatus = jobStatus;
-    if (seq) w.run('VG.seq = { startedAt: 1 }');
-    const r = w.update('http://192.168.1.50');
-    eq(r.ok, false); ok(/job is running/.test(r.error), 'says why');
-    eq(w.list().jobOn, true, 'the window is told');
-    ok(!w.reqs.some((q) => /install/.test(q.url)), 'nothing is installed');
-  }
-});
-
-test('firmware: an old board is offered no WiFi update', () => {
-  const w = fwWorld();
-  w.boards['http://192.168.1.50'] = { fw: '1.9', ota: false, state: 'idle', up: true };
-  w.poll(); w.list(); w.list();
-  const r = w.list().boards[0];
-  eq([r.fw, r.ota, r.newer], ['1.9', false, false]);
-  ok(!w.reqs.some((q) => /\/api\/update/.test(q.url)), 'the old gauge is not asked');
-  ok(/web flasher/.test(w.update('http://192.168.1.50').error), 'points to the web flasher');
-});
-
-test('firmware: an update goes through the restart and reports the new version', () => {
-  const w = fwWorld();
-  w.list(); w.list();
-  eq(w.update('http://192.168.1.50'), { ok: true });
-  const inst = w.reqs.filter((q) => /install$/.test(q.url));
-  eq(inst.map((q) => [q.method, q.url, q.headers['X-VacGauge-Update']]), [['POST', 'http://192.168.1.50/api/update/install', '1']]);
-  eq(w.update('http://192.168.1.50').ok, false, 'a second press does nothing');
-  const b = w.boards['http://192.168.1.50'];
-  b.progress = 40; eq(w.list().boards[0].state, 'installing');
-  w.poll(); ok(/updating firmware/.test(w.run('VG.lastError')), 'the gauge reading says it is updating');
-  b.up = false;                                          // restarting
-  eq(w.list().boards[0].state, 'installing', 'kept while it restarts');
-  b.up = true; b.state = 'idle'; b.fw = '1.11'; b.progress = 0;
-  w.poll(); w.list(); const r = w.list().boards[0];
-  eq([r.state, r.fw, r.newer], ['idle', '1.11', false]);
-  ok(/Updated to 1\.11/.test(r.message), 'says it is done: ' + r.message);
-  eq(b.installs, 1); eq(w.sent, []); eq(w.stops, 0);
-});
-
-test('firmware: a failed update is shown and can be tried again', () => {
-  const w = fwWorld();
-  w.boards['http://192.168.1.50'].refuse = true;
-  w.list(); w.list();
-  w.update('http://192.168.1.50');
-  let r = w.list().boards[0];
-  eq([r.state, r.message], ['failed', 'Cannot reach GitHub']);
-  w.boards['http://192.168.1.50'].refuse = false; w.boards['http://192.168.1.50'].state = 'idle';
-  eq(w.update('http://192.168.1.50').ok, true, 'can try again');
-});
-
 test('the script never calls pluginContext.log (it crashes the packaged app)', () => {
   ok(!/pluginContext\s*\.\s*log\s*\(/.test(SRC));
 });
@@ -572,6 +440,238 @@ test('status reply has the fields the pages need', () => {
   const w = world(); w.cfg({}); const r = w.run('onRequest({action:"status", port: 8123})');
   for (const k of ['ok', 'cfg', 'guard', 'diag']) ok(k in r, 'missing ' + k);
   eq(w.run('VG.port'), 8123, 'port learned from the page');
+});
+
+
+// ---------- firmware updates over WiFi ----------
+// A world with its own clock, a gauge that reports what it is and which
+// screens read it, the flasher's version list, and ncSender's file download
+// and upload (which only record what they were asked).
+const MANIFEST = { firmwares: [
+  { id: 'gauge', version: '1.10', builds: {
+    'ESP32': { parts: [], app: { path: 'firmware/vacgauge-1.10/ESP32/app.bin', size: 1045440, md5: 'a'.repeat(32) } },
+    'ESP32-S3': { parts: [], app: { path: 'firmware/vacgauge-1.10/ESP32-S3/app.bin', size: 1017520, md5: 'b'.repeat(32) } } } },
+  { id: 'display-cores3', version: '1.14', builds: { 'ESP32-S3': { parts: [], app: { path: 'firmware/vacdisplay-1.14/ESP32-S3/app.bin', size: 1375664, md5: 'c'.repeat(32) } } } },
+  { id: 'display-ws5b', version: '1.9', builds: { 'ESP32-S3': { parts: [], app: { path: 'firmware/vacdisplay5b-1.9/ESP32-S3/app.bin', size: 1289616, md5: 'd'.repeat(32) } } } }
+] };
+function upWorld(opt) {
+  opt = opt || {};
+  const w = { now: 2e9, tick: null, downloads: [], uploads: [], requests: [], sent: [], stops: 0,
+    gauge: { inHg: -0.2, fw: '1.10', chip: 'esp32', kind: 'gauge', ota: 1, ip: '192.168.1.50', screens: [{ ip: '192.168.1.60', kind: 'cores3', fw: '1.14' }] },
+    manifest: { ok: true, status: 200, body: JSON.stringify(MANIFEST) },
+    state: { machineStatus: 'Idle', jobStatus: 'idle', mpos: { x: 0, z: -1 } },
+    download: (o) => ({ ok: true, status: 200, size: opt.size }), upload: () => ({ ok: true, status: 200, body: '{"ok":true,"state":"done"}' }) };
+  const pc = {
+    setInterval(fn) { w.tick = fn; },
+    http: {
+      request(o, cb) {
+        w.requests.push(o.url);
+        if (o.url.indexOf('manifest.json') >= 0) { cb(typeof w.manifest === 'function' ? w.manifest() : w.manifest); return true; }
+        if (o.url.indexOf('safeZHeight') >= 0) { cb({ ok: true, status: 200, body: '{"value":-5}' }); return true; }
+        if (w.gauge === null) { cb({ ok: false, status: 0, body: '', error: 'refused' }); return true; }
+        cb({ ok: true, status: 200, body: JSON.stringify(w.gauge) }); return true;
+      },
+      download(o, file, cb) { w.downloads.push({ url: o.url, file }); w.pendingDownload = () => cb(w.download(o, file)); return true; },
+      upload(file, o, cb) { w.uploads.push({ file, url: o.url, method: o.method, headers: o.headers, timeoutMs: o.timeoutMs }); w.pendingUpload = () => cb(w.upload(file, o)); return true; }
+    },
+    sendCommand(c) { w.sent.push(c); }, stopJob() { w.stops++; },
+    showNotice() {}, getServerState() { return w.state; }, getFirmwareSetting() { return null; }
+  };
+  if (opt.noFiles) { delete pc.http.download; delete pc.http.upload; }
+  const RealDate = Date;
+  const ctx = vm.createContext({ pluginContext: pc, console, Date: Object.assign(function () { return new RealDate(w.now); }, { now: () => w.now }) });
+  vm.runInContext(SRC, ctx);
+  w.run = (code) => vm.runInContext(code, ctx);
+  w.run('buildInitialConfig({ device: "vac-gauge.local", pollMs: 500 })');
+  w.advance = (ms) => { for (let t = 0; t < ms; t += 250) { w.now += 250; w.tick(); } };
+  w.ask = (req) => { ctx.__r = req; return JSON.parse(w.run('JSON.stringify(onRequest(__r))')); };
+  w.dev = (id) => w.ask({ action: 'updates' }).devices.find((d) => d.id === id);
+  w.advance(1000);
+  return w;
+}
+
+test('updates: the gauge and its screens are listed with their version and the newest one', () => {
+  const w = upWorld();
+  w.gauge.fw = '1.9';
+  w.gauge.screens = [{ ip: '192.168.1.60', kind: 'cores3', fw: '1.14' }, { ip: '192.168.1.61', kind: 'ws5b', fw: '1.8' }, { ip: '192.168.1.62', kind: '', fw: '' }];
+  w.advance(1000);
+  const r = w.ask({ action: 'updates' });
+  eq(r.devices.map((d) => [d.id, d.name, d.fw, d.latest, d.state]), [
+    ['gauge', 'Gauge', '1.9', '1.10', 'available'],
+    ['screen:192.168.1.60', 'CoreS3 Lite screen', '1.14', '1.14', 'current'],
+    ['screen:192.168.1.61', 'Waveshare 5 inch screen', '1.8', '1.9', 'available'],
+    ['screen:192.168.1.62', 'Shop display', null, null, 'usb']]);
+  eq(r.blocked, null);
+  eq(r.canSend, true);
+  eq(w.requests.filter((u) => /manifest/.test(u)).length, 1, 'the list is read once');
+  w.ask({ action: 'updates' }); w.advance(60000); w.ask({ action: 'updates' });
+  eq(w.requests.filter((u) => /manifest/.test(u)).length, 1, 'and not again within ten minutes');
+  eq(w.downloads.length + w.uploads.length, 0, 'looking changes nothing');
+  eq(w.sent, []);
+});
+
+test('updates: versions compare as numbers, so 1.10 is newer than 1.9 and 1.9 is not newer than 1.10', () => {
+  const w = upWorld();
+  eq(w.run('vgVersionNewer("1.10", "1.9")'), true);
+  eq(w.run('vgVersionNewer("1.9", "1.10")'), false);
+  eq(w.run('vgVersionNewer("1.10", "1.10")'), false);
+  eq(w.run('vgVersionNewer("2", "1.99")'), true);
+  eq(w.run('vgVersionNewer("1.10", "x")'), false, 'nonsense is never older');
+});
+
+test('updates: a gauge update downloads the right file, sends it to the gauge with its checksum, and waits for the new version', () => {
+  const w = upWorld();
+  w.gauge.fw = '1.9';
+  w.advance(1000);
+  const r = w.ask({ action: 'update', id: 'gauge' });
+  eq(r.started, { ok: true });
+  eq(w.downloads, [{ url: 'https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/firmware/vacgauge-1.10/ESP32/app.bin', file: '.vacuum-gauge-firmware/gauge-ESP32.bin' }]);
+  eq(w.dev('gauge').state, 'downloading');
+  w.pendingDownload();
+  eq(w.uploads.length, 1);
+  eq(w.uploads[0].url, 'http://192.168.1.50/api/update');
+  eq(w.uploads[0].method, 'POST');
+  eq(w.uploads[0].file, '.vacuum-gauge-firmware/gauge-ESP32.bin');
+  eq(w.uploads[0].headers['X-Firmware-Kind'], 'gauge');
+  eq(w.uploads[0].headers['X-Firmware-MD5'], 'a'.repeat(32));
+  eq(w.dev('gauge').state, 'sending');
+  w.pendingUpload();
+  eq(w.dev('gauge').state, 'restarting');
+  // the gauge restarts: gone for a few seconds, then back with 1.10
+  w.gauge = null; w.advance(8000);
+  eq(w.dev('gauge').state, 'restarting', 'still listed while it restarts');
+  w.gauge = { inHg: -0.2, fw: '1.10', chip: 'esp32', kind: 'gauge', ota: 1, ip: '192.168.1.50', screens: [] };
+  w.advance(1000);
+  const d = w.dev('gauge');
+  eq([d.state, d.fw, d.done, d.error], ['current', '1.10', true, null]);
+  eq(w.sent, [], 'nothing went to the machine');
+  eq(w.stops, 0);
+});
+
+test('updates: a screen update goes to the screen, not to the gauge', () => {
+  const w = upWorld();
+  w.gauge.screens = [{ ip: '192.168.1.61', kind: 'ws5b', fw: '1.8' }];
+  w.advance(1000);
+  eq(w.ask({ action: 'update', id: 'screen:192.168.1.61' }).started, { ok: true });
+  eq(w.downloads[0].url, 'https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/firmware/vacdisplay5b-1.9/ESP32-S3/app.bin');
+  w.pendingDownload();
+  eq(w.uploads[0].url, 'http://192.168.1.61/api/update');
+  eq(w.uploads[0].headers['X-Firmware-Kind'], 'ws5b');
+  w.pendingUpload();
+  w.gauge.screens = []; w.advance(5000);
+  eq(w.dev('screen:192.168.1.61').state, 'restarting', 'kept while it is off the list');
+  w.gauge.screens = [{ ip: '192.168.1.61', kind: 'ws5b', fw: '1.9' }]; w.advance(1000);
+  const d = w.dev('screen:192.168.1.61');
+  eq([d.state, d.done], ['current', true]);
+});
+
+test('updates: never while a job runs, is paused, or the machine moves; and one at a time', () => {
+  for (const st of [{ jobStatus: 'running', machineStatus: 'Run' }, { jobStatus: 'paused', machineStatus: 'Hold:0' }, { jobStatus: 'paused', machineStatus: 'Idle' }, { jobStatus: 'idle', machineStatus: 'Jog' }, { jobStatus: 'idle', machineStatus: 'Run' }]) {
+    const w = upWorld(); w.gauge.fw = '1.9'; w.advance(1000);
+    w.state = st;
+    const r = w.ask({ action: 'update', id: 'gauge' });
+    eq(r.started.ok, false, JSON.stringify(st));
+    ok(/job|moving/.test(r.started.error), r.started.error);
+    ok(r.blocked, 'the window is told why');
+    eq(w.downloads.length, 0);
+  }
+  // a job starting while the file downloads: nothing is sent
+  const w = upWorld(); w.gauge.fw = '1.9'; w.advance(1000);
+  w.ask({ action: 'update', id: 'gauge' });
+  eq(w.ask({ action: 'update', id: 'gauge' }).started.error, 'Another update is still running');
+  w.state = { jobStatus: 'running', machineStatus: 'Run' };
+  w.pendingDownload();
+  eq(w.uploads.length, 0, 'not sent once a job started');
+  ok(/job/.test(w.dev('gauge').error), 'and the window says why');
+});
+
+test('updates: what the gauge reports can never send a file outside the shop network', () => {
+  const w = upWorld();
+  w.gauge.fw = '1.9';
+  w.gauge.ip = '8.8.8.8';
+  w.gauge.screens = [{ ip: '8.8.4.4', kind: 'cores3', fw: '1.1' }, { ip: 'http://evil', kind: 'cores3', fw: '1.1' }, { ip: '192.168.1.60', kind: 'cores3"', fw: '1.1' }, { ip: '192.168.1.60', kind: 'cores3', fw: '1.1<script>' }];
+  w.run('VG.ip = null');     // never learned a private address
+  w.advance(1000);
+  const r = w.ask({ action: 'updates' });
+  eq(r.devices.map((d) => [d.id, d.state]), [['gauge', 'available'], ['screen:192.168.1.60', 'usb']], 'public addresses are dropped, odd text is not used');
+  // The gauge address itself is a name: with no private address learned, nothing is sent
+  const s = w.ask({ action: 'update', id: 'gauge' });
+  eq(s.started, { ok: false, error: 'Its address is not known' });
+  eq(w.downloads.length + w.uploads.length, 0);
+  // and an outside address that got into the gauge's address some other way is refused too
+  w.run('VG.ip = "8.8.8.8"');
+  eq(w.ask({ action: 'update', id: 'gauge' }).started, { ok: false, error: 'Its address is not known' });
+  eq(w.downloads.length + w.uploads.length, 0);
+});
+
+test('updates: a bad version list offers nothing, and paths in it can only point at the firmware folder', () => {
+  const bad = [
+    { ok: false, status: 404, body: '' },
+    { ok: true, status: 200, body: '<html>' },
+    { ok: true, status: 200, body: '{"firmwares":"x"}' },
+    { ok: true, status: 200, body: JSON.stringify({ firmwares: [{ id: 'gauge', version: '9.9', builds: { 'ESP32': { app: { path: '../../etc/passwd', size: 5000, md5: 'a'.repeat(32) } } } }] }) },
+    { ok: true, status: 200, body: JSON.stringify({ firmwares: [{ id: 'gauge', version: '9.9', builds: { 'ESP32': { app: { path: 'https://evil/app.bin', size: 5000, md5: 'a'.repeat(32) } } } }] }) },
+    { ok: true, status: 200, body: JSON.stringify({ firmwares: [{ id: 'gauge', version: '9.9', builds: { 'ESP32': { app: { path: 'firmware/vacgauge-9.9/ESP32/app.bin', size: 5000, md5: 'nothex' } } } }] }) },
+    { ok: true, status: 200, body: JSON.stringify({ firmwares: [{ id: 'gauge', version: '9.9', builds: { 'ESP32': { parts: [] } } }] }) }
+  ];
+  for (const m of bad) {
+    const w = upWorld(); w.manifest = m; w.gauge.fw = '1.9'; w.advance(1000);
+    const d = w.dev('gauge');
+    ok(d.state !== 'available', 'nothing offered for ' + m.body.slice(0, 60));
+    eq(w.ask({ action: 'update', id: 'gauge' }).started.ok, false);
+    eq(w.downloads.length, 0);
+  }
+});
+
+test('updates: every way it can fail is reported, and the next try is possible', () => {
+  const cases = [
+    ['download fails', (w) => { w.download = () => ({ ok: false, status: 404 }); }, /downloaded/],
+    ['wrong size', (w) => { w.download = () => ({ ok: true, status: 200, size: 12 }); }, /wrong size/],
+    ['device refuses', (w) => { w.upload = () => ({ ok: false, status: 400, body: '{"ok":false,"error":"This firmware is for another chip"}' }); }, /another chip/],
+    ['device says nothing', (w) => { w.upload = () => ({ ok: false, status: 0, body: '', error: 'timeout' }); }, /did not take/],
+    ['odd answer', (w) => { w.upload = () => ({ ok: true, status: 200, body: 'OK' }); }, /did not take/]
+  ];
+  for (const [name, setup, want] of cases) {
+    const w = upWorld(); w.gauge.fw = '1.9'; w.advance(1000); setup(w);
+    w.ask({ action: 'update', id: 'gauge' });
+    w.pendingDownload();
+    if (w.pendingUpload && w.uploads.length) w.pendingUpload();
+    const d = w.dev('gauge');
+    ok(d, name + ': still listed');
+    ok(want.test(d.error || ''), name + ': ' + d.error);
+    eq(d.state, 'available', name + ': can be tried again');
+    eq(w.ask({ action: 'update', id: 'gauge' }).started.ok, true, name + ': a new try starts');
+  }
+  // sent, but the gauge never comes back with the new version
+  const w = upWorld(); w.gauge.fw = '1.9'; w.advance(1000);
+  w.ask({ action: 'update', id: 'gauge' }); w.pendingDownload(); w.pendingUpload();
+  w.advance(95000);
+  ok(/1\.9, not 1\.10/.test(w.dev('gauge').error), w.dev('gauge').error);
+  const v = upWorld(); v.gauge.fw = '1.9'; v.advance(1000);
+  v.ask({ action: 'update', id: 'gauge' }); v.pendingDownload(); v.pendingUpload();
+  v.gauge = null; v.advance(95000);
+  ok(/did not come back/.test(v.dev('gauge').error), v.dev('gauge').error);
+  eq(v.dev('gauge').state, 'offline', 'listed as not answering, with the reason');
+  eq(v.ask({ action: 'update', id: 'gauge' }).started, { ok: false, error: 'That device is not answering' }, 'no new try while it does not answer');
+});
+
+test('updates: an old gauge, an ncSender without file access, and a device with nothing newer', () => {
+  const old = upWorld(); old.gauge = { inHg: -0.1, fw: '1.9', chip: 'esp32', ip: '192.168.1.50', displays: 1 }; old.advance(1000);
+  eq(old.dev('gauge').state, 'usb', 'gauge 1.9 needs one USB flash');
+  eq(old.ask({ action: 'update', id: 'gauge' }).started, { ok: false, error: 'Flash it once over USB with the web flasher' });
+  const nf = upWorld({ noFiles: true }); nf.gauge.fw = '1.9'; nf.advance(1000);
+  eq(nf.ask({ action: 'updates' }).canSend, false);
+  eq(nf.ask({ action: 'update', id: 'gauge' }).started.error, 'This ncSender version cannot send firmware');
+  const cur = upWorld(); cur.advance(1000);
+  eq(cur.dev('gauge').state, 'current');
+  eq(cur.ask({ action: 'update', id: 'gauge' }).started.error, 'There is no newer version for it');
+  eq(cur.ask({ action: 'update', id: 'screen:10.0.0.9' }).started.error, 'That device is not answering');
+  eq(cur.downloads.length, 0);
+});
+
+test('updates: the manifest grants the file permission the update needs', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin', 'manifest.json'), 'utf8'));
+  ok(m.permissions.indexOf('files') >= 0 && m.permissions.indexOf('network') >= 0, JSON.stringify(m.permissions));
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + (passed + failed) + ' tests');

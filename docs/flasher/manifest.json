@@ -3,113 +3,138 @@
     {
       "id": "gauge",
       "name": "Vacuum Gauge",
-      "version": "1.10",
-      "description": "The gauge itself: M5Stack ATOM Lite with the Tube Pressure Unit. Also for other ESP32, S2, S3, C3 and C6 boards.",
+      "version": "1.11",
+      "description": "The gauge itself: M5Stack ATOM Lite with the Tube Pressure Unit. Also for other ESP32, S2, S3, C3 and C6 boards. After this first flash it updates over WiFi from the ncSender plugin.",
       "builds": {
         "ESP32": {
-          "settingsAddress": 3997696,
+          "settingsAddress": 2686976,
           "parts": [
             {
-              "path": "firmware/vacgauge-1.10/ESP32/bootloader.bin",
+              "path": "firmware/vacgauge-1.11/ESP32/bootloader.bin",
               "address": 4096
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32/partitions.bin",
+              "path": "firmware/vacgauge-1.11/ESP32/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32/boot_app0.bin",
+              "path": "firmware/vacgauge-1.11/ESP32/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32/app.bin",
+              "path": "firmware/vacgauge-1.11/ESP32/app.bin",
               "address": 65536
             }
-          ]
+          ],
+          "app": {
+            "path": "firmware/vacgauge-1.11/ESP32/app.bin",
+            "size": 1045440,
+            "md5": "b6659600acfc5cd78b07e1a08f70160a"
+          }
         },
         "ESP32-S2": {
-          "settingsAddress": 3997696,
+          "settingsAddress": 2686976,
           "parts": [
             {
-              "path": "firmware/vacgauge-1.10/ESP32-S2/bootloader.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-S2/bootloader.bin",
               "address": 4096
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32-S2/partitions.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-S2/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32-S2/boot_app0.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-S2/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32-S2/app.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-S2/app.bin",
               "address": 65536
             }
-          ]
+          ],
+          "app": {
+            "path": "firmware/vacgauge-1.11/ESP32-S2/app.bin",
+            "size": 974048,
+            "md5": "1fb82ac8924bfecd2eba5820ac703644"
+          }
         },
         "ESP32-S3": {
-          "settingsAddress": 3997696,
+          "settingsAddress": 2686976,
           "parts": [
             {
-              "path": "firmware/vacgauge-1.10/ESP32-S3/bootloader.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-S3/bootloader.bin",
               "address": 0
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32-S3/partitions.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-S3/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32-S3/boot_app0.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-S3/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32-S3/app.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-S3/app.bin",
               "address": 65536
             }
-          ]
+          ],
+          "app": {
+            "path": "firmware/vacgauge-1.11/ESP32-S3/app.bin",
+            "size": 1017536,
+            "md5": "47a66ff9101e4bdb95c16c4a441311d0"
+          }
         },
         "ESP32-C3": {
-          "settingsAddress": 3997696,
+          "settingsAddress": 2686976,
           "parts": [
             {
-              "path": "firmware/vacgauge-1.10/ESP32-C3/bootloader.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-C3/bootloader.bin",
               "address": 0
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32-C3/partitions.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-C3/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32-C3/boot_app0.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-C3/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32-C3/app.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-C3/app.bin",
               "address": 65536
             }
-          ]
+          ],
+          "app": {
+            "path": "firmware/vacgauge-1.11/ESP32-C3/app.bin",
+            "size": 1123728,
+            "md5": "8ed29464be4c820601fb6bad3763abf1"
+          }
         },
         "ESP32-C6": {
-          "settingsAddress": 3997696,
+          "settingsAddress": 2686976,
           "parts": [
             {
-              "path": "firmware/vacgauge-1.10/ESP32-C6/bootloader.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-C6/bootloader.bin",
               "address": 0
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32-C6/partitions.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-C6/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32-C6/boot_app0.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-C6/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacgauge-1.10/ESP32-C6/app.bin",
+              "path": "firmware/vacgauge-1.11/ESP32-C6/app.bin",
               "address": 65536
             }
-          ]
+          ],
+          "app": {
+            "path": "firmware/vacgauge-1.11/ESP32-C6/app.bin",
+            "size": 1152784,
+            "md5": "2e037ba44cda8f6a295c50cd30cd2a7a"
+          }
         }
       },
       "boards": [
@@ -255,30 +280,35 @@
       "id": "display-cores3",
       "kind": "display",
       "name": "Shop Display: M5Stack CoreS3 Lite",
-      "version": "1.14",
-      "description": "Small touch screen that shows the vacuum anywhere in the shop, and a clock when the pump is off. With the Shelly Dust & Vacuum plugin, also the dust extractor and vacuum pump. Also for the CoreS3 and CoreS3 SE.",
+      "version": "1.15",
+      "description": "Small touch screen that shows the vacuum anywhere in the shop, and a clock when the pump is off. With the Shelly Dust & Vacuum plugin, also the dust extractor and vacuum pump. Also for the CoreS3 and CoreS3 SE. After this first flash it updates over WiFi from the ncSender plugin.",
       "device": "M5Stack CoreS3 Lite",
       "builds": {
         "ESP32-S3": {
           "settingsAddress": 6356992,
           "parts": [
             {
-              "path": "firmware/vacdisplay-1.14/ESP32-S3/bootloader.bin",
+              "path": "firmware/vacdisplay-1.15/ESP32-S3/bootloader.bin",
               "address": 0
             },
             {
-              "path": "firmware/vacdisplay-1.14/ESP32-S3/partitions.bin",
+              "path": "firmware/vacdisplay-1.15/ESP32-S3/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacdisplay-1.14/ESP32-S3/boot_app0.bin",
+              "path": "firmware/vacdisplay-1.15/ESP32-S3/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacdisplay-1.14/ESP32-S3/app.bin",
+              "path": "firmware/vacdisplay-1.15/ESP32-S3/app.bin",
               "address": 65536
             }
-          ]
+          ],
+          "app": {
+            "path": "firmware/vacdisplay-1.15/ESP32-S3/app.bin",
+            "size": 1375664,
+            "md5": "52e88a4874f5da89740934656d241d5f"
+          }
         }
       },
       "clock": true
@@ -288,30 +318,35 @@
       "kind": "display",
       "clock": true,
       "name": "Shop Display: Waveshare 5 inch (5B)",
-      "version": "1.9",
-      "description": "Waveshare ESP32-S3-Touch-LCD-5B, 1024 x 600. Shows the vacuum while the pump runs and a clock when it is off.",
+      "version": "1.10",
+      "description": "Waveshare ESP32-S3-Touch-LCD-5B, 1024 x 600. Shows the vacuum while the pump runs and a clock when it is off. After this first flash it updates over WiFi from the ncSender plugin.",
       "device": "Waveshare ESP32-S3-Touch-LCD-5B",
       "builds": {
         "ESP32-S3": {
           "settingsAddress": 6356992,
           "parts": [
             {
-              "path": "firmware/vacdisplay5b-1.9/ESP32-S3/bootloader.bin",
+              "path": "firmware/vacdisplay5b-1.10/ESP32-S3/bootloader.bin",
               "address": 0
             },
             {
-              "path": "firmware/vacdisplay5b-1.9/ESP32-S3/partitions.bin",
+              "path": "firmware/vacdisplay5b-1.10/ESP32-S3/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacdisplay5b-1.9/ESP32-S3/boot_app0.bin",
+              "path": "firmware/vacdisplay5b-1.10/ESP32-S3/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacdisplay5b-1.9/ESP32-S3/app.bin",
+              "path": "firmware/vacdisplay5b-1.10/ESP32-S3/app.bin",
               "address": 65536
             }
-          ]
+          ],
+          "app": {
+            "path": "firmware/vacdisplay5b-1.10/ESP32-S3/app.bin",
+            "size": 1289616,
+            "md5": "d5e210cc5691420bf3d7b30cd513c28a"
+          }
         }
       }
     }

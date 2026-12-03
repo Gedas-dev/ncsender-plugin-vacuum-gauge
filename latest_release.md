@@ -1,10 +1,9 @@
 ## What's Changed
 
 ### New Features
-- Firmware update over WiFi: the gauge and the shop displays can now update their firmware over WiFi. Press Update under Firmware in the plugin window, or open the board's address with /update in a browser, for example http://192.168.1.50/update. Flash once with USB first (gauge 1.10, CoreS3 display 1.14, Waveshare display 1.9).
-- Firmware list: the plugin window shows the firmware of the gauge and of each display, and the newest version.
+- **Firmware updates over WiFi**: after one flash with a USB cable, the gauge and the shop displays update from the plugin window, under Firmware updates. The plugin downloads the new firmware and sends it to the device over your network, so the devices don't need internet. The device checks it before using it and keeps its WiFi and settings. Never while a job runs. This has only been tested in simulation so far: flash each device once with the web flasher (gauge 1.11, CoreS3 display 1.15, Waveshare display 1.10) to start.
 
 ### Improvements
-- Safe updates: an update is refused while a job is running or paused. The board checks the new firmware before it starts it, and keeps the old one if anything goes wrong. Settings are kept.
+- **Replaces 1.8.0-beta.1**: the test version's WiFi update works differently. A device flashed with the beta firmware needs one more flash with USB.
 
-![The Vacuum Gauge window in version 1.8.0-beta.1](https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-vacuum-gauge/v1.8.0-beta.1/docs/window-animation.gif)
+![Firmware updates in the Vacuum Gauge window](https://raw.githubusercontent.com/Gedas-dev/ncsender-plugin-vacuum-gauge/v1.8.0/docs/updates-animation.gif)

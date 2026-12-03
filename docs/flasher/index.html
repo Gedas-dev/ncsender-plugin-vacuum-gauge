@@ -241,6 +241,13 @@
 
   <h2>Good to know</h2>
   <details>
+    <summary>Updates over WiFi after the first flash</summary>
+    <div class="inner">
+      <p>Flash the gauge and the displays here once with a USB cable (gauge 1.11, CoreS3 display 1.15, Waveshare display 1.10 or newer). After that, new versions come from ncSender: open <b>Tools &rarr; Vacuum Gauge</b> and press <b>Update</b> under <b>Firmware updates</b>. The WiFi and all settings stay.</p>
+      <p>Come back here only to change the WiFi or the addresses, or if a device stops starting.</p>
+    </div>
+  </details>
+  <details>
     <summary>Dust extractor and vacuum pump on the CoreS3 Lite</summary>
     <div class="inner">
       <p>The CoreS3 Lite can show the dust extractor and vacuum pump from the <b>Shelly Dust &amp; Vacuum</b> plugin in a strip at the bottom: on or off, and the amps when the Shelly measures them. It only shows them; it never switches anything.</p>
@@ -258,13 +265,6 @@
         <tr><td><b>No Shelly address set</b></td><td>The plugin has no Shelly address for any device yet. Set one in its window.</td></tr>
       </table>
       <p>No strip at all: the ncSender address is empty, or the display still has the firmware from before 1.12.</p>
-    </div>
-  </details>
-  <details>
-    <summary>Updating later over WiFi</summary>
-    <div class="inner">
-      <p>Flash once here with USB (gauge 1.10, CoreS3 display 1.14, Waveshare display 1.9 or newer). After that, new firmware installs over WiFi: press <b>Update</b> in the plugin window under <b>Firmware</b>, or open <code>http://&lt;board address&gt;/update</code> in a browser.</p>
-      <p>The board downloads the new firmware from this site, checks it, and restarts. Your WiFi, zero and other settings are kept. If anything goes wrong, the old firmware keeps running. Do not update while a job is running.</p>
     </div>
   </details>
   <details>

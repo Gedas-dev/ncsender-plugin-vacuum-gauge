@@ -10,6 +10,8 @@
  *   http://vac-gauge.local/             live page
  *   http://vac-gauge.local/api/vacuum   JSON for the ncSender plugin
  *   POST http://vac-gauge.local/api/zero   zero the sensor (pump off, hose open)
+ *   POST http://vac-gauge.local/api/update new firmware from the ncSender plugin
+ *        (after the first USB flash, updates come over WiFi)
  *
  * Reading is in inHg, negative under vacuum (example: -18.4).
  * The LED shows the zone: green / yellow / red. Blue = connecting to WiFi.
@@ -33,27 +35,18 @@
  *
  * Arduino IDE: Boards Manager -> "esp32 by Espressif Systems",
  * then Tools -> Board -> "M5Atom" (or "M5Stack-ATOM"). No extra libraries.
- * For updates over WiFi later, also choose Tools -> Partition Scheme ->
- * "Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)". The web flasher does this
- * for you. Then open http://<gauge address>/update, or press Update in the
- * plugin window.
  */
 
 #include <WiFi.h>
 #include <WebServer.h>
-#include <NetworkClientSecure.h>
-#include <HTTPClient.h>
-#include <Update.h>
-#include <esp_ota_ops.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <Wire.h>
 #include <esp_partition.h>
 
-#define FW_VERSION "1.10"
-#define OTA_KIND "gauge-" CONFIG_IDF_TARGET   // ota/<kind>.txt on the flasher site
-#define OTA_NAME "Vacuum gauge"
+#define FW_VERSION "1.11"
+#define OTA_KIND "gauge"
 
 // ---------------- settings you change ----------------
 // Leave the WiFi lines as they are to set WiFi from a phone (setup mode).
@@ -401,17 +394,20 @@ const int DISPLAY_SLOTS = 6;
 uint32_t displayId[DISPLAY_SLOTS];
 unsigned long displaySeenMs[DISPLAY_SLOTS];
 bool displayUsed[DISPLAY_SLOTS];
-// Address, firmware and kind of each display (sent since display firmware
-// 1.12 / 1.9), so the plugin can offer a firmware update for it.
-uint32_t displayIp[DISPLAY_SLOTS];
-char displayFw[DISPLAY_SLOTS][10];
-char displayKind[DISPLAY_SLOTS][10];
+// What each display says it is (CoreS3 display 1.15 and Waveshare display 1.10 and newer), so the ncSender
+// plugin can offer it an update: its address, kind and firmware version.
+IPAddress displayIp[DISPLAY_SLOTS];
+char displayKind[DISPLAY_SLOTS][8];
+char displayFw[DISPLAY_SLOTS][8];
 
-// Keeps only letters, digits and dots, at most n-1 of them.
-void cleanCopy(char* out, const String& in, size_t n) {
-  size_t k = 0;
-  for (unsigned i = 0; i < in.length() && k + 1 < n; i++) if (isAlphaNumeric(in[i]) || in[i] == '.') out[k++] = in[i];
-  out[k] = 0;
+// Only letters, digits, "." and "-", so it is safe in the JSON reply.
+void copyTag(char* out, size_t size, const String& in) {
+  size_t n = 0;
+  for (unsigned i = 0; i < in.length() && n + 1 < size; i++) {
+    char c = in[i];
+    if (isalnum((unsigned char)c) || c == '.' || c == '-') out[n++] = c;
+  }
+  out[n] = 0;
 }
 
 void noteDisplay(const String& id) {
@@ -425,19 +421,19 @@ void noteDisplay(const String& id) {
   displayUsed[slot] = true;
   displayId[slot] = h;
   displaySeenMs[slot] = now;
-  displayIp[slot] = (uint32_t)server.client().remoteIP();
-  cleanCopy(displayFw[slot], server.arg("fw"), sizeof(displayFw[slot]));
-  cleanCopy(displayKind[slot], server.arg("kind"), sizeof(displayKind[slot]));
+  displayIp[slot] = server.client().remoteIP();
+  copyTag(displayKind[slot], sizeof(displayKind[slot]), server.arg("kind"));
+  copyTag(displayFw[slot], sizeof(displayFw[slot]), server.arg("fw"));
 }
 
-// [{"ip":"192.168.1.61","fw":"1.12","kind":"cores3"},...] for the displays on now.
-String displayListJson() {
+// The displays seen in the last 15 seconds, as a JSON list.
+String screensJson() {
   String out = "[";
   unsigned long now = millis();
   for (int i = 0; i < DISPLAY_SLOTS; i++) {
     if (!displayUsed[i] || now - displaySeenMs[i] > 15000) continue;
     if (out.length() > 1) out += ",";
-    out += "{\"ip\":\"" + IPAddress(displayIp[i]).toString() + "\",\"fw\":\"" + displayFw[i] + "\",\"kind\":\"" + displayKind[i] + "\"}";
+    out += String("{\"ip\":\"") + displayIp[i].toString() + "\",\"kind\":\"" + displayKind[i] + "\",\"fw\":\"" + displayFw[i] + "\"}";
   }
   return out + "]";
 }
@@ -451,10 +447,6 @@ int displaysOn() {
 void handleVacuum() {
   addCors();
   if (server.hasArg("display")) noteDisplay(server.arg("display"));
-  if (otaBusy()) {
-    server.send(503, "application/json", "{\"error\":\"updating firmware\"}");
-    return;
-  }
   if (!sensorPresent()) {
     server.send(503, "application/json", "{\"error\":\"sensor not connected\"}");
     return;
@@ -473,12 +465,12 @@ void handleVacuum() {
     }
     snprintf(climate, sizeof(climate), "\"tempC\":%.1f,\"humidity\":%.0f", t, h);
   }
-  char buf[960];
+  char buf[460];
   snprintf(buf, sizeof(buf),
-    "{\"inHg\":%.2f,\"kPa\":%.2f,\"volts\":%.3f,\"zeroOffsetKpa\":%.2f,\"rssi\":%d,\"uptimeSec\":%lu,\"name\":\"%s\",\"ip\":\"%s\",\"fw\":\"" FW_VERSION "\",\"chip\":\"" CONFIG_IDF_TARGET "\",\"ota\":true,\"sensorPin\":%d,\"displays\":%d,\"displayList\":%s,%s}",
+    "{\"inHg\":%.2f,\"kPa\":%.2f,\"volts\":%.3f,\"zeroOffsetKpa\":%.2f,\"rssi\":%d,\"uptimeSec\":%lu,\"name\":\"%s\",\"ip\":\"%s\",\"fw\":\"" FW_VERSION "\",\"chip\":\"" CONFIG_IDF_TARGET "\",\"kind\":\"" OTA_KIND "\",\"ota\":1,\"sensorPin\":%d,\"displays\":%d,%s,",
     currentInHg(), currentKpa(), filteredVolts, zeroOffsetKpa, (int)WiFi.RSSI(), millis() / 1000UL, HOSTNAME,
-    WiFi.localIP().toString().c_str(), pinSensor, displaysOn(), displayListJson().c_str(), climate);
-  server.send(200, "application/json", buf);
+    WiFi.localIP().toString().c_str(), pinSensor, displaysOn(), climate);
+  server.send(200, "application/json", String(buf) + "\"screens\":" + screensJson() + "}");
 }
 
 // Same shape as an ESPHome sensor endpoint, for tools written for that build.
@@ -746,314 +738,6 @@ void handleNotFound() {
   server.send(404, "application/json", "{\"error\":\"not found\"}");
 }
 
-// ---------------- firmware update over WiFi ----------------
-//
-// http://<this board>/update is a page to install the newest firmware from
-// GitHub, or to upload a .bin file. The ncSender plugin uses the same API:
-//   GET  /api/update          state, version, newest version on GitHub
-//   POST /api/update/check    look up the newest version on GitHub
-//   POST /api/update/install  download it and install it
-//   POST /update              upload a .bin file (multipart form)
-// Every POST needs the header "X-VacGauge-Update: 1". A browser only sends
-// that from this board's own page, so another web page cannot start an
-// update. The download is checked twice: HTTPS with the certificates built
-// into the ESP32 core, and the MD5 listed next to the file. The new firmware
-// goes into the second app slot and is only started when the whole file
-// checked out, so a failed or cut-off update leaves the old firmware running.
-// Settings (WiFi, zero, pins, corrections) are kept.
-
-#define OTA_BASE "https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/"
-
-enum OtaState { OTA_IDLE, OTA_CHECKING, OTA_WORKING, OTA_DONE, OTA_FAILED };
-OtaState otaState = OTA_IDLE;
-String otaMessage = "";
-String otaLatest = "", otaLatestPath = "", otaLatestMd5 = "";
-size_t otaLatestSize = 0;
-int otaProgress = 0;
-bool otaInstallAsked = false;
-bool otaUploadRefused = false;
-unsigned long otaRestartAt = 0;
-
-bool otaBusy() { return otaState == OTA_CHECKING || otaState == OTA_WORKING || otaRestartAt != 0; }
-
-void otaShow(int pct, const String& text);   // per board: LED or screen
-
-bool otaHeaderOk() { return server.header("X-VacGauge-Update") == "1"; }
-bool otaParseInfo(const String& body);
-
-// Size of the app slot an update is written to (0 if there is none).
-size_t otaSlotSize() {
-  const esp_partition_t* p = esp_ota_get_next_update_partition(NULL);
-  return p ? p->size : 0;
-}
-
-String otaJsonText(const String& s) {
-  String out;
-  for (unsigned i = 0; i < s.length() && i < 160; i++) {
-    char c = s[i];
-    if (c == '"' || c == '\\') { out += '\\'; out += c; }
-    else if ((uint8_t)c >= 32) out += c;
-  }
-  return out;
-}
-
-const char* otaStateText() {
-  switch (otaState) {
-    case OTA_CHECKING: return "checking";
-    case OTA_WORKING:  return "installing";
-    case OTA_DONE:     return "done";
-    case OTA_FAILED:   return "failed";
-    default:           return "idle";
-  }
-}
-
-void otaSendStatus(int code) {
-  server.sendHeader("Cache-Control", "no-store");
-  String j = String("{\"fw\":\"" FW_VERSION "\",\"kind\":\"" OTA_KIND "\",\"name\":\"" OTA_NAME "\",\"state\":\"") + otaStateText() +
-             "\",\"progress\":" + otaProgress + ",\"message\":\"" + otaJsonText(otaMessage) + "\",\"latest\":" +
-             (otaLatest.length() ? "\"" + otaJsonText(otaLatest) + "\"" : String("null")) + "}";
-  server.send(code, "application/json", j);
-}
-
-void otaFail(const String& why) {
-  otaState = OTA_FAILED;
-  otaMessage = why;
-  otaProgress = 0;
-  otaShow(-1, why);
-}
-
-// "1.10" is newer than "1.9".
-int otaCompare(const String& a, const String& b) {
-  int i = 0, j = 0;
-  while (i < (int)a.length() || j < (int)b.length()) {
-    long x = 0, y = 0;
-    while (i < (int)a.length() && a[i] != '.') { x = x * 10 + (a[i] - '0'); i++; }
-    while (j < (int)b.length() && b[j] != '.') { y = y * 10 + (b[j] - '0'); j++; }
-    if (x != y) return x < y ? -1 : 1;
-    i++; j++;
-  }
-  return 0;
-}
-
-// Reads ota/<kind>.txt: version, file path, size and MD5, one per line.
-bool otaFetchInfo() {
-  if (WiFi.status() != WL_CONNECTED) { otaFail("No WiFi"); return false; }
-  if (otaSlotSize() == 0) { otaFail("No room for updates: flash it once with the web flasher"); return false; }
-  NetworkClientSecure tls;
-  tls.useBuiltinCACertBundle();
-  HTTPClient http;
-  http.setConnectTimeout(8000);
-  http.setTimeout(8000);
-  if (!http.begin(tls, OTA_BASE "ota/" OTA_KIND ".txt")) { otaFail("Cannot reach GitHub"); return false; }
-  int code = http.GET();
-  if (code != 200) { http.end(); otaFail(code < 0 ? "Cannot reach GitHub (no internet?)" : "GitHub answered " + String(code)); return false; }
-  String body = http.getString();
-  http.end();
-  if (!otaParseInfo(body)) { otaFail("The update list on GitHub is not valid"); return false; }
-  return true;
-}
-
-// Checks and takes in the four lines of ota/<kind>.txt.
-bool otaParseInfo(const String& body) {
-  String line[4];
-  int at = 0;
-  for (int n = 0; n < 4; n++) {
-    int end = body.indexOf('\n', at);
-    if (end < 0) end = body.length();
-    line[n] = body.substring(at, end);
-    line[n].trim();
-    at = end + 1;
-  }
-  bool ok = line[0].length() > 0 && line[0].length() <= 12;
-  for (unsigned i = 0; ok && i < line[0].length(); i++) ok = isDigit(line[0][i]) || line[0][i] == '.';
-  ok = ok && line[1].startsWith("firmware/") && line[1].endsWith(".bin") && line[1].indexOf("..") < 0 && line[1].length() < 100;
-  long size = line[2].toInt();
-  ok = ok && size > 4096 && line[3].length() == 32;
-  for (unsigned i = 0; ok && i < 32; i++) ok = isHexadecimalDigit(line[3][i]);
-  ok = ok && (size_t)size <= otaSlotSize();
-  if (!ok) return false;
-  otaLatest = line[0];
-  otaLatestPath = line[1];
-  otaLatestSize = (size_t)size;
-  otaLatestMd5 = line[3];
-  return true;
-}
-
-void otaCheck() {
-  otaState = OTA_CHECKING;
-  otaMessage = "Checking GitHub";
-  if (!otaFetchInfo()) return;
-  otaState = OTA_IDLE;
-  otaMessage = otaCompare(otaLatest, FW_VERSION) > 0 ? "Version " + otaLatest + " is available"
-                                                     : String("Up to date");
-}
-
-// Lets the page and the plugin follow the progress while the file comes in.
-void otaService(int pct, const String& text) {
-  static unsigned long lastShow = 0;
-  server.handleClient();
-  if (millis() - lastShow > 250) { lastShow = millis(); otaShow(pct, text); }
-}
-
-void otaInstall() {
-  otaState = OTA_WORKING;
-  otaProgress = 0;
-  otaMessage = "Checking GitHub";
-  otaShow(0, otaMessage);
-  if (!otaFetchInfo()) return;
-  otaState = OTA_WORKING;
-  NetworkClientSecure tls;
-  tls.useBuiltinCACertBundle();
-  HTTPClient http;
-  http.setConnectTimeout(10000);
-  http.setTimeout(15000);
-  if (!http.begin(tls, String(OTA_BASE) + otaLatestPath)) { otaFail("Cannot reach GitHub"); return; }
-  int code = http.GET();
-  if (code != 200) { http.end(); otaFail("Download failed (" + String(code) + ")"); return; }
-  int len = http.getSize();
-  if (len != (int)otaLatestSize) { http.end(); otaFail("The file on GitHub has the wrong size"); return; }
-  if (!Update.begin(len, U_FLASH)) { http.end(); otaFail(String("Cannot start: ") + Update.errorString()); return; }
-  Update.setMD5(otaLatestMd5.c_str());
-  otaMessage = "Installing " + otaLatest;
-  NetworkClient* in = http.getStreamPtr();
-  static uint8_t buf[2048];
-  int done = 0;
-  unsigned long lastData = millis();
-  while (done < len) {
-    size_t avail = in->available();
-    if (avail) {
-      int n = in->readBytes(buf, min(avail, sizeof(buf)));
-      if (n > 0) {
-        if (Update.write(buf, n) != (size_t)n) { Update.abort(); http.end(); otaFail(String("Write failed: ") + Update.errorString()); return; }
-        done += n;
-        otaProgress = (int)((int64_t)done * 100 / len);
-        lastData = millis();
-      }
-    } else {
-      if (millis() - lastData > 20000) { Update.abort(); http.end(); otaFail("The download stopped"); return; }
-      delay(2);
-    }
-    otaService(otaProgress, otaMessage);
-  }
-  http.end();
-  if (!Update.end()) { otaFail(String("Check failed, nothing changed: ") + Update.errorString()); return; }
-  otaState = OTA_DONE;
-  otaProgress = 100;
-  otaMessage = "Installed " + otaLatest + ". Restarting.";
-  otaShow(100, otaMessage);
-  otaRestartAt = millis() + 2000;
-}
-
-// ---- the page ----
-const char OTA_PAGE[] PROGMEM = R"HTML(<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Firmware update</title>
-<style>body{font-family:system-ui,sans-serif;background:#111720;color:#e6ecf2;margin:0;padding:24px 16px}
-main{max-width:520px;margin:0 auto}h1{font-size:22px;margin:0 0 4px}p{color:#93a2b4;line-height:1.45}
-.card{background:#1a222e;border:1px solid #2c3645;border-radius:14px;padding:16px;margin:14px 0}
-b{color:#e6ecf2}button{background:#4092f6;color:#fff;border:0;border-radius:10px;padding:11px 18px;font-size:15px;font-weight:600;cursor:pointer}
-button:disabled{opacity:.45;cursor:default}input[type=file]{color:#93a2b4;margin:8px 0 12px;max-width:100%}
-.bar{height:10px;background:#2c3645;border-radius:6px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;width:0;background:#3fb950;transition:width .3s}
-#msg{margin-top:10px;font-weight:600;min-height:1.3em}.warn{color:#f5b83d}</style></head><body><main>
-<h1 id="name">Firmware update</h1><p>Installed: <b id="fw">-</b> &nbsp; Newest on GitHub: <b id="latest">-</b></p>
-<p class="warn">Do not update while a job is running. Keep the power on until it has restarted.</p>
-<div class="card"><button id="get" disabled>Install newest version</button><div class="bar"><i id="pb"></i></div><div id="msg"></div></div>
-<div class="card"><b>Or upload a .bin file</b><p>Only the app file (app.bin) for this board.</p>
-<input type="file" id="file" accept=".bin"><br><button id="up" disabled>Upload and install</button></div>
-</main><script>
-const H={'X-VacGauge-Update':'1'};let busy=false,info={};
-const $=i=>document.getElementById(i);
-function newer(a,b){a=(a||'').split('.').map(Number);b=(b||'').split('.').map(Number);for(let i=0;i<Math.max(a.length,b.length);i++){if((a[i]||0)!=(b[i]||0))return(a[i]||0)>(b[i]||0)}return false}
-function show(j){if(info.state=='done'&&j.state=='idle'&&!j.latest)fetch('/api/update/check',{method:'POST',headers:H}).then(r=>r.json()).then(show).catch(()=>{});info=j;$('name').textContent=j.name+' firmware';$('fw').textContent=j.fw;$('latest').textContent=j.latest||'-';
- busy=j.state=='installing'||j.state=='checking';$('pb').style.width=(j.state=='installing'||j.state=='done'?j.progress:0)+'%';
- $('msg').textContent=j.message||'';$('msg').style.color=j.state=='failed'?'#e5484d':'';
- $('get').disabled=busy||j.state=='done'||!j.latest;$('get').textContent=j.latest&&!newer(j.latest,j.fw)?'Install '+j.latest+' again':'Install '+(j.latest||'newest version');
- $('up').disabled=busy||j.state=='done'||!$('file').files.length}
-async function poll(){try{show(await (await fetch('/api/update',{cache:'no-store'})).json())}catch(e){$('msg').textContent=info.state=='done'?'Restarting...':'No answer (restarting?)'}}
-$('get').onclick=async()=>{if(!confirm('Install '+info.latest+' now? The board restarts when it is done.'))return;
- await fetch('/api/update/install',{method:'POST',headers:H});busy=true;poll()};
-$('file').onchange=()=>show(info);
-$('up').onclick=()=>{const f=$('file').files[0];if(!f||!confirm('Install '+f.name+' now? The board restarts when it is done.'))return;
- const x=new XMLHttpRequest();x.open('POST','/update');x.setRequestHeader('X-VacGauge-Update','1');
- x.upload.onprogress=e=>{if(e.lengthComputable){$('pb').style.width=(e.loaded*100/e.total)+'%';$('msg').textContent='Sending '+Math.round(e.loaded*100/e.total)+'%'}};
- x.onload=()=>{try{show(JSON.parse(x.responseText))}catch(e){poll()}};x.onerror=()=>{$('msg').textContent='Upload failed'};
- const d=new FormData();d.append('firmware',f);busy=true;$('up').disabled=$('get').disabled=true;x.send(d)};
-fetch('/api/update/check',{method:'POST',headers:H}).then(r=>r.json()).then(show).catch(poll);
-setInterval(()=>{if(busy||info.state=='done')poll()},1000);poll();
-</script></body></html>)HTML";
-
-void otaSetup() {
-  static const char* keys[] = { "X-VacGauge-Update" };
-  server.collectHeaders(keys, 1);
-  server.on("/update", HTTP_GET, []() { server.sendHeader("Cache-Control", "no-store"); server.send_P(200, "text/html", OTA_PAGE); });
-  server.on("/api/update", HTTP_GET, []() { otaSendStatus(200); });
-  server.on("/api/update/check", HTTP_POST, []() {
-    if (!otaHeaderOk()) { server.send(403, "application/json", "{\"error\":\"missing header\"}"); return; }
-    if (!otaBusy()) otaCheck();
-    otaSendStatus(200);
-  });
-  server.on("/api/update/install", HTTP_POST, []() {
-    if (!otaHeaderOk()) { server.send(403, "application/json", "{\"error\":\"missing header\"}"); return; }
-    if (otaBusy()) { otaSendStatus(409); return; }
-    otaInstallAsked = true;
-    otaState = OTA_WORKING;
-    otaProgress = 0;
-    otaMessage = "Starting";
-    otaSendStatus(200);
-  });
-  server.on("/update", HTTP_POST,
-    []() {
-      if (otaUploadRefused) { server.send(otaHeaderOk() ? 409 : 403, "application/json", "{\"error\":\"refused\"}"); return; }
-      if (Update.hasError() || otaState == OTA_FAILED) {
-        if (otaState != OTA_FAILED) otaFail(String("Upload failed: ") + Update.errorString());
-        otaSendStatus(500);
-        return;
-      }
-      otaState = OTA_DONE;
-      otaProgress = 100;
-      otaMessage = "Installed. Restarting.";
-      otaShow(100, otaMessage);
-      otaRestartAt = millis() + 2000;
-      otaSendStatus(200);
-    },
-    []() {
-      HTTPUpload& up = server.upload();
-      if (up.status == UPLOAD_FILE_START) {
-        otaUploadRefused = !otaHeaderOk() || otaBusy();
-        if (otaUploadRefused) return;
-        otaState = OTA_WORKING;
-        otaProgress = 0;
-        otaMessage = "Receiving " + up.filename;
-        otaShow(0, otaMessage);
-        if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) otaFail(String("Cannot start: ") + Update.errorString());
-      } else if (otaUploadRefused || otaState != OTA_WORKING) {
-        return;
-      } else if (up.status == UPLOAD_FILE_WRITE) {
-        if (Update.write(up.buf, up.currentSize) != up.currentSize) { Update.abort(); otaFail(String("Write failed: ") + Update.errorString()); }
-        else otaShow(-2, otaMessage);
-      } else if (up.status == UPLOAD_FILE_END) {
-        if (!Update.end(true)) otaFail(String("Check failed, nothing changed: ") + Update.errorString());
-      } else if (up.status == UPLOAD_FILE_ABORTED) {
-        Update.abort();
-        otaFail("Upload stopped, nothing changed");
-      }
-    });
-}
-
-// Call every loop.
-void otaLoop() {
-  if (otaRestartAt && (long)(millis() - otaRestartAt) >= 0) { delay(100); ESP.restart(); }
-  if (otaInstallAsked) { otaInstallAsked = false; otaInstall(); }
-}
-
-// The light while updating: blinking cyan, then green when done, red if it failed.
-void otaShow(int pct, const String& text) {
-  bool on = (millis() / 150) % 2;
-  if (plainLedFitted()) { if (pct == -1) plainLed(1, 0); else plainLed(50, 100); return; }
-  if (pct == -1)       setLed(LED_LEVEL, 0, 0);
-  else if (pct == 100) setLed(0, LED_LEVEL, 0);
-  else                 setLed(0, on ? LED_LEVEL : 0, on ? LED_LEVEL : 0);
-}
-
 void updateLed() {
   bool noWifi = WiFi.status() != WL_CONNECTED;
   if (plainLedFitted()) {
@@ -1084,6 +768,112 @@ void updateLed() {
   if (v <= LED_GREEN_AT)       setLed(0, LED_LEVEL, 0);
   else if (v <= LED_YELLOW_AT) setLed(LED_LEVEL, LED_LEVEL / 2, 0);
   else                         setLed(LED_LEVEL, 0, 0);
+}
+
+// Shown on the LED while an update arrives; nothing else to show on the gauge.
+void otaProgress(int pct) { (void)pct; }
+
+// ---------- update over WiFi ----------
+//
+// The Vacuum Gauge plugin in ncSender sends new firmware here, so the board
+// only needs a USB cable once:
+//   POST /api/update   body: the app file (.bin)
+//                      headers X-Firmware-Kind (must be this kind of board)
+//                      and X-Firmware-MD5 (checked before the new firmware is used)
+//   GET  /api/update   how the last update went
+// The firmware must be for this kind of board and this chip. The WiFi and
+// all other settings stay. After a good update the board restarts by itself.
+
+#include <Update.h>
+
+enum OtaState { OTA_IDLE, OTA_RECEIVING, OTA_DONE, OTA_FAILED };
+OtaState otaState = OTA_IDLE;
+int otaPct = 0;
+String otaError = "";
+size_t otaGot = 0, otaTotal = 0;
+unsigned long otaRestartAt = 0;
+
+void otaFail(const String& why) {
+  if (Update.isRunning()) Update.abort();
+  otaState = OTA_FAILED;
+  otaError = why;
+  otaProgress(-1);
+}
+
+const char* otaStateName() {
+  switch (otaState) {
+    case OTA_RECEIVING: return "receiving";
+    case OTA_DONE:      return "done";
+    case OTA_FAILED:    return "failed";
+    default:            return "idle";
+  }
+}
+
+String otaJson() {
+  String e = otaError;
+  e.replace("\\", "/");
+  e.replace("\"", "'");
+  return String("{\"ok\":") + (otaState == OTA_DONE ? "true" : "false") + ",\"state\":\"" + otaStateName() +
+         "\",\"pct\":" + otaPct + ",\"error\":\"" + e + "\",\"kind\":\"" + OTA_KIND + "\",\"fw\":\"" FW_VERSION "\",\"chip\":\"" CONFIG_IDF_TARGET "\"}";
+}
+
+// Called by the web server for every piece of the file as it arrives.
+void otaRaw() {
+  HTTPRaw& raw = server.raw();
+  if (raw.status == RAW_START) {
+    otaState = OTA_RECEIVING;
+    otaPct = 0;
+    otaError = "";
+    otaGot = 0;
+    otaTotal = server.clientContentLength();
+    String kind = server.header("X-Firmware-Kind"), md5 = server.header("X-Firmware-MD5");
+    md5.toLowerCase();
+    if (kind != OTA_KIND) { otaFail(String("This firmware is for another device (") + kind + ")"); return; }
+    if (md5.length() != 32) { otaFail("The firmware came without its checksum"); return; }
+    if (otaTotal < 4096) { otaFail("The firmware file is too small"); return; }
+    if (!Update.begin(otaTotal, U_FLASH)) { otaFail(String("Can't start the update: ") + Update.errorString()); return; }
+    Update.setMD5(md5.c_str());
+    otaProgress(0);
+  } else if (raw.status == RAW_WRITE) {
+    if (otaState != OTA_RECEIVING) return;
+    if (otaGot == 0) {
+      // The image header: 0xE9 first, the chip it was built for at bytes 12-13.
+      if (raw.currentSize < 16 || raw.buf[0] != 0xE9) { otaFail("This is not a firmware file"); return; }
+      uint16_t chip = raw.buf[12] | (raw.buf[13] << 8);
+      if (chip != CONFIG_IDF_FIRMWARE_CHIP_ID) { otaFail("This firmware is for another chip"); return; }
+    }
+    if (Update.write(raw.buf, raw.currentSize) != raw.currentSize) { otaFail(String("Writing failed: ") + Update.errorString()); return; }
+    otaGot += raw.currentSize;
+    int pct = otaTotal ? (int)(otaGot * 100 / otaTotal) : 0;
+    if (pct != otaPct) { otaPct = pct; otaProgress(pct); }
+  } else if (raw.status == RAW_END) {
+    if (otaState != OTA_RECEIVING) return;
+    if (!Update.end(true)) { otaFail(String("The firmware did not check out: ") + Update.errorString()); return; }
+    otaState = OTA_DONE;
+    otaPct = 100;
+    otaRestartAt = millis() + 1000;
+    otaProgress(100);
+  } else {
+    otaFail("The upload stopped before the end");
+  }
+}
+
+// The answer, sent once the whole file has arrived.
+void otaAnswer() {
+  if (otaState == OTA_RECEIVING) otaFail("No firmware was sent");
+  server.send(otaState == OTA_DONE ? 200 : 400, "application/json", otaJson());
+}
+
+void otaBegin() {
+  static const char* keys[] = { "X-Firmware-Kind", "X-Firmware-MD5" };
+  server.collectHeaders(keys, 2);
+  server.on("/api/update", HTTP_POST, otaAnswer, otaRaw);
+  server.on("/api/update", HTTP_GET, []() { server.send(200, "application/json", otaJson()); });
+}
+
+// Restarts into the new firmware a moment after a good update.
+void otaStep() {
+  if (otaRestartAt && (long)(millis() - otaRestartAt) >= 0) ESP.restart();
 }
 
 void setup() {
@@ -1147,12 +937,12 @@ void setup() {
   server.on("/", HTTP_GET, handleRoot);
   server.on("/api/vacuum", HTTP_GET, handleVacuum);
   server.on("/api/zero", HTTP_POST, handleZero);
+  otaBegin();
   server.on("/save", HTTP_POST, []() { if (viaSetupNetwork()) handleSave(); else handleNotFound(); });
   server.on("/rescan", HTTP_GET, []() { if (viaSetupNetwork()) handleRescan(); else handleNotFound(); });
   server.on("/sensor/Vac Pressure", HTTP_GET, handleEsphomeStyle);
   server.on("/sensor/Vac%20Pressure", HTTP_GET, handleEsphomeStyle);
   server.on("/sensor/vac_pressure", HTTP_GET, handleEsphomeStyle);
-  otaSetup();
   server.onNotFound(handleNotFound);
   server.begin();
 }
@@ -1171,7 +961,7 @@ void loop() {
   }
 
   if (restartAt && now >= restartAt) ESP.restart();
-  otaLoop();
+  otaStep();
 
   // Button held for 5 seconds: forget the saved WiFi and start setup mode.
   if (pinButton >= 0 && digitalRead(pinButton) == LOW) {
