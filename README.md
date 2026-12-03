@@ -52,7 +52,14 @@ An **M5Stack CoreS3 Lite** or a **Waveshare ESP32-S3-Touch-LCD-5B** (5 inch) sho
 
 ![The display views on the CoreS3 Lite, lying and upright: Dial, Number, Bar, Colour block and the clock](docs/shop-displays.png)
 
-**Dust extractor and vacuum pump (CoreS3 Lite, display 1.12):** with the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin (0.7.3 or newer) in ncSender and the **ncSender computer address** typed on the flasher page, a strip at the bottom of every page shows whether each one runs. With a Shelly that measures current, it also shows the amps, with a bar up to the relay's limit that turns orange when close and red when over. The display only shows this; it never switches anything. Without that plugin the strip is not shown.
+**Dust extractor and vacuum pump (CoreS3 Lite, display 1.12 or newer):** with the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin in ncSender, a strip at the bottom of every page shows whether each one runs. With a Shelly that measures current, it also shows the amps, with a bar up to the relay's limit that turns orange when close and red when over. The display only shows this; it never switches anything.
+
+To set it up:
+1. In ncSender, update **Shelly Dust & Vacuum** to 0.7.3 or newer.
+2. Find the ncSender computer's IP address. It's in the browser's address bar when you open ncSender: for `http://192.168.1.20:8090` it is `192.168.1.20`. With the ncSender app, look it up on that computer (Mac: System Settings → Wi-Fi → Details; Windows: `ipconfig`).
+3. In the [web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/), choose **Shop Display: M5Stack CoreS3 Lite**, fill in the WiFi and gauge address, and type that IP in **ncSender computer address**. Flash with Chrome or Edge over USB-C.
+
+If something is wrong, the strip says what: **No reply from ncSender** (wrong address, or ncSender not running), **Update Shelly Dust & Vacuum** (plugin older than 0.7.3), **not in ncSender** (plugin not installed; shown for two minutes after start-up) or **no Shelly address set**. No strip at all means the ncSender address is empty.
 
 ![The CoreS3 Lite with the strip at the bottom: dust extractor at 7.2 A of an 8 A relay in orange and the pump at 5.8 A; the clock with both off; and upright with both running](docs/shop-display-power.png)
 

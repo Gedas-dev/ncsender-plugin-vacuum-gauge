@@ -14,7 +14,9 @@
  *   Dust extractor and vacuum pump: with the ncSender address set and the
  *   "Shelly Dust & Vacuum" plugin (0.7.3 or newer) in ncSender, a strip at the
  *   bottom of every page shows whether each one runs, and its amps when its
- *   Shelly measures them. Without that plugin the strip is not shown.
+ *   Shelly measures them. When it can't get them, the strip says why (no
+ *   reply from ncSender, plugin too old, ...). Without that plugin the strip
+ *   says so for the first two minutes after start-up, then goes away.
  *
  *   When the vacuum is off the screen shows a clock, with the temperature
  *   and humidity if a sensor is fitted. The gauge comes back as soon as the
@@ -49,7 +51,7 @@
 #include <esp_partition.h>
 #include <time.h>
 
-#define FW_VERSION "1.12"
+#define FW_VERSION "1.13"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
 
@@ -65,7 +67,8 @@ const char* GAUGE_HOST    = "vac-gauge.local";
 float GREEN_AT  = -15.0;   // inHg
 float YELLOW_AT = -8.0;    // inHg
 
-// Optional. Put the ncSender PC's IP address here (for example "192.168.1.20")
+// Optional. Put the ncSender PC's IP address here (for example "192.168.1.20";
+// "http://" and ":8090" are fine too, they are taken off)
 // and the display uses the same green and red levels as the ncSender plugin.
 // Leave it empty to use the two numbers above.
 const char* NCSENDER_HOST = "";
@@ -102,6 +105,7 @@ String lastError = "Connecting to WiFi";
 
 // Settings in use: from the lines above, or saved by the web flasher.
 String wifiSsid, wifiPass, gaugeHost, ncHost, timeZone;
+int ncPort = NCSENDER_PORT;
 unsigned long pumpOffSince = 0;    // when the vacuum went off; 0 = it is on
 bool useFahrenheit = false;
 // Added to the measured temperature (degrees C), set on the flasher page.
@@ -134,6 +138,8 @@ String powerNote = "";             // a line in place of the devices, e.g. "upda
 unsigned long powerOkMs = 0, lastPowerMs = 0;
 int powerFails = 0;
 bool powerAbsent = false;          // ncSender answers, but the plugin isn't there
+bool powerAsked = false;           // asked at least once
+const unsigned long POWER_ABSENT_SHOWN_MS = 120000;   // "no such plugin" shows this long after start-up
 const unsigned long POWER_MS = 2000, POWER_SLOW_MS = 10000, POWER_ABSENT_MS = 60000, POWER_STALE_MS = 8000;
 int screenStyle = 0;               // 0 dial, 1 number, 2 bar, 3 colour block
 
@@ -261,7 +267,7 @@ void pollLevels() {
   HTTPClient http;
   http.setConnectTimeout(1200);
   http.setTimeout(1500);
-  String url = String("http://") + ncHost + ":" + NCSENDER_PORT + "/api/plugins/community.vacuum-gauge/settings";
+  String url = String("http://") + ncHost + ":" + ncPort + "/api/plugins/community.vacuum-gauge/settings";
   if (http.begin(url)) {
     if (http.GET() == 200) {
       String body = http.getString();
@@ -342,8 +348,9 @@ void pollPower(unsigned long now) {
   http.setConnectTimeout(800);
   http.setTimeout(1200);
   http.setReuse(false);
-  String url = String("http://") + ncHost + ":" + NCSENDER_PORT + "/api/plugins/com.community.shellydustextractor/request";
+  String url = String("http://") + ncHost + ":" + ncPort + "/api/plugins/com.community.shellydustextractor/request";
   bool ok = false;
+  powerAsked = true;
   if (http.begin(url)) {
     http.addHeader("Content-Type", "application/json");
     int code = http.POST("{\"action\":\"meter\"}");
@@ -351,7 +358,7 @@ void pollPower(unsigned long now) {
       String body = http.getString();
       ok = true;
       if (parseMeter(body)) powerNote = "";
-      else if (body.indexOf("\"devices\"") >= 0) { powerCount = 0; powerNote = "Update Shelly Dust & Vacuum"; }
+      else if (body.indexOf("\"devices\"") >= 0) { powerCount = 0; powerNote = "Update Shelly Dust & Vacuum: 0.7.3 or newer"; }
       else { powerCount = 0; powerNote = ""; ok = false; }
       if (ok) { powerSeen = true; powerOkMs = millis(); powerAbsent = false; }
     } else if (code == 404) {
@@ -367,14 +374,48 @@ void pollPower(unsigned long now) {
   powerFails = ok ? 0 : powerFails + 1;
 }
 
+// The ncSender address as people type it: "http://192.168.1.20:8090/" becomes
+// host 192.168.1.20 and port 8090.
+void cleanNcHost() {
+  String h = ncHost;
+  h.trim();
+  if (h.startsWith("http://")) h = h.substring(7);
+  else if (h.startsWith("https://")) h = h.substring(8);
+  int slash = h.indexOf('/');
+  if (slash >= 0) h = h.substring(0, slash);
+  int colon = h.indexOf(':');
+  ncPort = NCSENDER_PORT;
+  if (colon >= 0) {
+    int p = h.substring(colon + 1).toInt();
+    if (p > 0 && p < 65536) ncPort = p;
+    h = h.substring(0, colon);
+  }
+  ncHost = h;
+}
+
 bool powerStale() { return powerSeen && millis() - powerOkMs > POWER_STALE_MS; }
+
+// Why the dust extractor and pump can't be shown, or "" when they can (or when
+// there is nothing to say). Written as "what: detail" so it can be split.
+String powerProblem() {
+  if (ncHost.length() == 0 || !powerAsked) return "";
+  if (powerAbsent) return millis() < POWER_ABSENT_SHOWN_MS ? String("Shelly Dust & Vacuum: not in ncSender") : String("");
+  if (powerStale() || (!powerSeen && powerFails >= 2)) return String("No reply from ncSender: ") + ncHost + (ncPort != NCSENDER_PORT ? String(":") + ncPort : String(""));
+  if (powerNote.length()) return powerNote;
+  if (powerSeen && powerCount == 0) return "Shelly Dust & Vacuum: no Shelly address set";
+  return "";
+}
 
 // Height of the strip at the bottom; 0 when there is nothing to show.
 int stripHeight() {
-  if (!powerSeen) return 0;
-  if (powerCount == 0 && powerNote.length() == 0 && !powerStale()) return 0;
-  if (portrait() && powerCount > 1 && !powerStale() && powerNote.length() == 0) return 56;
-  return 32;
+  if (ncHost.length() == 0) return 0;
+  String problem = powerProblem();
+  if (problem.length()) {
+    canvas.setFont(&fonts::Font2);
+    return canvas.textWidth(problem) > W - 28 ? 44 : 32;     // two lines when it doesn't fit
+  }
+  if (!powerSeen || powerCount == 0) return 0;
+  return portrait() && powerCount > 1 ? 56 : 32;
 }
 
 const char* powerName(const char* key) {
@@ -424,12 +465,19 @@ void drawStrip(int y, int h) {
   uint16_t bg = rgb(28, 38, 48), muted = rgb(154, 167, 179);
   canvas.fillRect(0, y, W, h, bg);
   canvas.drawFastHLine(0, y, W, rgb(44, 56, 68));
-  if (powerStale() || powerNote.length()) {
-    canvas.fillCircle(10, y + h / 2, 5, rgb(96, 108, 120));
+  String problem = powerProblem();
+  if (problem.length()) {
+    canvas.fillCircle(10, y + h / 2, 5, rgb(245, 184, 61));
     canvas.setFont(&fonts::Font2);
     canvas.setTextDatum(middle_left);
     canvas.setTextColor(muted);
-    canvas.drawString(powerStale() ? String("No reply from ncSender") : powerNote, 22, y + h / 2);
+    int cut = problem.indexOf(": ");
+    if (canvas.textWidth(problem) > W - 28 && cut > 0) {
+      canvas.drawString(problem.substring(0, cut + 1), 22, y + h / 2 - 9);
+      canvas.drawString(problem.substring(cut + 2), 22, y + h / 2 + 9);
+    } else {
+      canvas.drawString(problem, 22, y + h / 2);
+    }
     return;
   }
   if (portrait()) {
@@ -1194,6 +1242,7 @@ void setup() {
   gaugeHost = typedIn ? String(GAUGE_HOST) : prefs.getString("gauge", "");
   if (gaugeHost.length() == 0) gaugeHost = GAUGE_HOST;
   ncHost    = NCSENDER_HOST[0] ? String(NCSENDER_HOST) : prefs.getString("ncsender", "");
+  cleanNcHost();
   useFahrenheit = FAHRENHEIT || (!typedIn && prefs.getBool("fahrenheit", false));
   tempFix = typedIn ? 0 : prefs.getFloat("tempfix", 0);
   dialReverse = DIAL_REVERSED || prefs.getBool("dialrev", false);

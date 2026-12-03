@@ -120,9 +120,10 @@
       <small>The gauge's fixed address, for example 192.168.1.50. The name vac-gauge.local also works.</small>
     </div>
     <div class="field" data-for="display">
-      <label for="nc-host">ncSender computer address <span class="opt">(optional)</span></label>
+      <label for="nc-host">ncSender computer address <span class="opt">(optional, but needed for the dust extractor and vacuum pump)</span></label>
       <input id="nc-host" type="text" maxlength="63" placeholder="192.168.1.20" autocomplete="off" autocapitalize="none" spellcheck="false">
-      <small>With this, the display uses the same green and red levels as the ncSender plugin. The CoreS3 Lite also shows the dust extractor and vacuum pump from the Shelly Dust &amp; Vacuum plugin.</small>
+      <small>The IP address of the computer that runs ncSender. It is the address you open ncSender with in a browser, without <b>http://</b> and without <b>:8090</b>: for <b>http://192.168.1.20:8090</b> type <b>192.168.1.20</b>. A pasted address is tidied for you.<br>
+      With it, the display uses the same green and red levels as the ncSender plugin, and the CoreS3 Lite shows the dust extractor and vacuum pump from the Shelly Dust &amp; Vacuum plugin (0.7.3 or newer) in a strip at the bottom. Give that computer a fixed address in your router, so it doesn't change.</small>
     </div>
     <div class="field" data-for="display">
       <label for="units">Temperature</label>
@@ -240,6 +241,26 @@
 
   <h2>Good to know</h2>
   <details>
+    <summary>Dust extractor and vacuum pump on the CoreS3 Lite</summary>
+    <div class="inner">
+      <p>The CoreS3 Lite can show the dust extractor and vacuum pump from the <b>Shelly Dust &amp; Vacuum</b> plugin in a strip at the bottom: on or off, and the amps when the Shelly measures them. It only shows them; it never switches anything.</p>
+      <ol>
+        <li>In ncSender, update <b>Shelly Dust &amp; Vacuum</b> to 0.7.3 or newer (Settings &rarr; Plugins).</li>
+        <li>Find the ncSender computer's address. In a browser it is in the address bar when you open ncSender, for example <code>http://192.168.1.20:8090</code>: the address is <code>192.168.1.20</code>. With the ncSender app, look it up on that computer: on a Mac in System Settings &rarr; Wi-Fi (or Network) &rarr; Details, on Windows by typing <code>ipconfig</code> in a Command Prompt (the IPv4 Address).</li>
+        <li>Here, choose <b>Shop Display: M5Stack CoreS3 Lite</b>, fill in the WiFi and the gauge address, and type that address in <b>ncSender computer address</b>.</li>
+        <li>Plug in the display with a USB-C cable, press <b>Connect</b>, pick the display, then press <b>Flash firmware</b>. Use Chrome or Edge on a computer.</li>
+      </ol>
+      <p>If the strip shows a message instead:</p>
+      <table>
+        <tr><td><b>No reply from ncSender</b></td><td>The address is wrong, ncSender is not running, or the computer's address changed. Flash again with the right address.</td></tr>
+        <tr><td><b>Update Shelly Dust &amp; Vacuum</b></td><td>The plugin in ncSender is older than 0.7.3. Update it.</td></tr>
+        <tr><td><b>Shelly Dust &amp; Vacuum: not in ncSender</b></td><td>The plugin is not installed or is switched off. Shown for two minutes after start-up, then the strip goes away.</td></tr>
+        <tr><td><b>No Shelly address set</b></td><td>The plugin has no Shelly address for any device yet. Set one in its window.</td></tr>
+      </table>
+      <p>No strip at all: the ncSender address is empty, or the display still has the firmware from before 1.12.</p>
+    </div>
+  </details>
+  <details>
     <summary>I left the WiFi empty, or it was wrong</summary>
     <div class="inner">
       <p>The <b>gauge</b> starts its own WiFi network named <code>VacGauge-Setup</code>. Join it with a phone and a setup page opens (or open <code>http://192.168.4.1</code>). Choose your WiFi, type the password, and tap <b>Save and connect</b>. To erase the saved WiFi, hold the board's button for 5 seconds.</p>
@@ -304,7 +325,7 @@
 
 <script type="module">
 import { ESPLoader, Transport } from './esptool-js-0.7.1.js';
-import { checkSettings, checkPins, buildSettingsBlock, checkDisplaySettings, buildDisplayBlock, SENSOR_PINS } from './settings-block.js';
+import { checkSettings, checkPins, buildSettingsBlock, checkDisplaySettings, buildDisplayBlock, cleanHostText, SENSOR_PINS } from './settings-block.js';
 
 // "T-5.7" for the display's options text, or '' when there is no correction.
 function tempFixValue() {
@@ -391,7 +412,7 @@ function problems() {
   const ssid = $('ssid').value, pass = $('pass').value;
   if (firmware.kind === 'display') {
     show('pins-problem', '');
-    return show('settings-problem', checkDisplaySettings(ssid, pass, $('gauge-host').value.trim(), $('nc-host').value.trim()));
+    return show('settings-problem', checkDisplaySettings(ssid, pass, cleanHostText($('gauge-host').value), cleanHostText($('nc-host').value)));
   }
   const a = show('settings-problem', checkSettings(ssid, pass, $('ip').value.trim()));
   const b = show('pins-problem', chip && firmware.builds[chip] ? checkPins(chip, pins()) : '');
@@ -504,8 +525,8 @@ async function flash() {
     const ssid = $('ssid').value, pass = $('pass').value;
     log(firmware.name + ' v' + firmware.version + ' for ' + chip + '.');
     if (firmware.kind === 'display') {
-      files.push({ data: buildDisplayBlock(ssid, pass, $('gauge-host').value.trim(), $('nc-host').value.trim(), firmware.clock ? $('tz').value : '', $('units').value + $('dialdir').value + tempFixOption()), address: build.settingsAddress });
-      log('WiFi "' + ssid + '", gauge at ' + $('gauge-host').value.trim() + '.');
+      files.push({ data: buildDisplayBlock(ssid, pass, cleanHostText($('gauge-host').value), cleanHostText($('nc-host').value), firmware.clock ? $('tz').value : '', $('units').value + $('dialdir').value + tempFixOption()), address: build.settingsAddress });
+      log('WiFi "' + ssid + '", gauge at ' + cleanHostText($('gauge-host').value) + '.');
     } else {
       const p = pins();
       files.push({ data: buildSettingsBlock(ssid, pass, $('ip').value.trim(), p, undefined, tempFixValue()), address: build.settingsAddress });
@@ -542,6 +563,8 @@ $('connect').addEventListener('click', () => { if (loader) { busy = true; discon
 $('flash').addEventListener('click', flash);
 $('board').addEventListener('change', applyBoard);
 for (const id of ['ssid', 'pass', 'ip', 'gauge-host', 'nc-host', 'pin-sensor', 'pin-led', 'pin-button']) $(id).addEventListener('input', setButtons);
+// A pasted address ("http://192.168.1.20:8090/") is shown tidied once the field is left.
+for (const id of ['gauge-host', 'nc-host']) $(id).addEventListener('change', () => { $(id).value = cleanHostText($(id).value); setButtons(); });
 $('led-type').addEventListener('change', setButtons);
 $('show-pass').addEventListener('click', () => {
   const on = $('pass').type === 'password';

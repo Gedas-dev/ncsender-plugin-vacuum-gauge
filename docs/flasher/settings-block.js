@@ -75,6 +75,17 @@ export function buildSettingsBlock(ssid, pass, ip, pins, id, tempFix) {
 
 // ----- Shop Display -----
 
+// An address as people copy it from the browser: "http://192.168.1.20:8090/"
+// becomes "192.168.1.20". ncSender's own port (8090) is taken off, since the
+// display adds it; the "http://" and anything after the address go too.
+export function cleanHostText(text) {
+  let t = String(text || '').trim();
+  t = t.replace(/^[a-z]+:\/\//i, '');
+  t = t.replace(/[/?#].*$/, '');
+  t = t.replace(/:8090$/, '');
+  return t;
+}
+
 // A host name or IP address, or '' when it is not one.
 function hostProblem(host, what) {
   if (new TextEncoder().encode(host).length > 63) return what + ' is too long.';
