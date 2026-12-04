@@ -186,6 +186,8 @@
   .vg-root .vg-pages button { font: inherit; font-size: .88rem; font-weight: 600; border: 0; border-radius: 8px; padding: 7px 14px; cursor: pointer; background: transparent; color: var(--color-text-secondary, #9aa7b3); display: inline-flex; align-items: center; gap: 6px; }
   .vg-root .vg-pages button[aria-selected="true"] { background: var(--color-surface-muted, #1c252e); color: var(--color-text-primary, #e8edf2); box-shadow: 0 1px 3px rgb(0 0 0 / .25); }
   .vgd-pill { flex: none; min-width: 16px; height: 16px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; padding: 0 4px; background: color-mix(in srgb, var(--color-accent, #1abc9c) 20%, transparent); color: var(--color-accent, #1abc9c); }
+  /* Anything marked hidden stays hidden, whatever display its class gives it (the Devices arrow once showed with nothing to update). */
+  .vg-root [hidden] { display: none !important; }
   .vgd-pill.busy { background: color-mix(in srgb, #9aa7b3 18%, transparent); color: var(--color-text-secondary, #9aa7b3); }
   .vgd { flex: 1; min-height: 0; display: grid; grid-template-columns: 270px minmax(0, 1fr); overflow: hidden; }
   .vgd[hidden] { display: none; }

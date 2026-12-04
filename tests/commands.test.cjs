@@ -874,5 +874,13 @@ test('names: the Devices page uses the same names and keeps a part number whole'
   ok(/\$\('vgd-title'\)\.innerHTML = whole\(d\.name\);/.test(WINDOW) && /<span class="vgd-name">' \+ whole\(d\.name\)/.test(WINDOW), 'title and list use it');
 });
 
+test('window: anything marked hidden stays hidden (the Devices arrow showed with nothing to update)', () => {
+  ok(/\.vg-root \[hidden\] \{ display: none !important; \}/.test(WINDOW), 'one rule hides every [hidden] element in the window');
+  const markup = WINDOW.slice(WINDOW.indexOf('<div class="vg-root" id="vg-root">'));
+  ok(/id="vg-pages-pill" hidden/.test(markup), 'the Devices arrow starts hidden, inside the window');
+  const before = WINDOW.slice(0, WINDOW.indexOf('<div class="vg-root" id="vg-root">'));
+  ok(!/<[a-z][^>]*\shidden[\s>]/.test(before.replace(/<style>[\s\S]*?<\/style>/g, '')), 'no hidden element outside the window root');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + (passed + failed) + ' tests');
 process.exit(failed ? 1 : 0);
