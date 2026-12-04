@@ -688,13 +688,69 @@ test('devices page: the updates answer says what the gauge reports, and nothing 
   eq(w.sent, []);
 });
 
+// ---- Find: the gauge on the network ----
+function scanWorld() {
+  const w = { calls: [], sent: [], now: 2e9, tick: null };
+  const pc = {
+    setInterval(fn) { w.tick = fn; },
+    http: { request(o, cb) { w.calls.push({ url: o.url, cb, timeoutMs: o.timeoutMs }); return true; } },
+    sendCommand(c) { w.sent.push(c); }, stopJob() {}, showNotice() {}, getServerState() { return { machineStatus: 'Idle' }; }, getFirmwareSetting() { return null; }
+  };
+  const RealDate = Date;
+  const ctx = vm.createContext({ pluginContext: pc, console, Date: Object.assign(function () { return new RealDate(w.now); }, { now: () => w.now }) });
+  vm.runInContext(SRC, ctx);
+  w.run = (code) => vm.runInContext(code, ctx);
+  w.run('buildInitialConfig({ device: "192.168.7.30", pollMs: 500 })');
+  w.ask = (req) => { ctx.__r = req; return JSON.parse(w.run('JSON.stringify(onRequest(__r))')); };
+  w.scans = () => w.calls.filter((c) => /\/api\/vacuum$/.test(c.url) && !/192\.168\.7\.30\/api\/vacuum$/.test(c.url) || (/\/api\/vacuum$/.test(c.url) && c.scan));
+  // Answer every open scan question: gauges at the given last numbers.
+  w.answer = (gauges) => { w.calls.filter((c) => !c.done && /^http:\/\/[\d.]+\/api\/vacuum$/.test(c.url)).forEach((c) => {
+    c.done = true; const n = +/\.(\d+)\/api/.exec(c.url)[1]; const g = gauges[n];
+    c.cb(g === undefined ? { ok: false, status: 0, body: '', error: 'refused' } : g); }); };
+  return w;
+}
+
+test('find: asks every address of a home network once, 48 at a time, and lists only gauges', () => {
+  const w = scanWorld();
+  let r = w.ask({ action: 'scan', network: '192.168.7' });
+  eq(r.scan.running, true);
+  eq(w.calls.filter((c) => /\/api\/vacuum$/.test(c.url)).length, 48, 'no more than 48 out at once');
+  const gauges = { 30: { ok: true, status: 200, body: JSON.stringify({ inHg: -18.24, kind: 'gauge', fw: '1.11', chip: 'esp32', name: 'Gauge' }) },
+    31: { ok: false, status: 503, body: '{"error":"sensor not connected"}' }, 40: { ok: true, status: 200, body: '<html>router</html>' },
+    41: { ok: true, status: 200, body: '{"inHg":-3}' }, 42: { ok: false, status: 503, body: '{"error":"busy"}' } };
+  for (let i = 0; i < 10; i++) w.answer(gauges);
+  const urls = w.calls.map((c) => c.url).filter((u) => /\/api\/vacuum$/.test(u));
+  eq(new Set(urls).size, 254, 'every address from .1 to .254, each once');
+  ok(w.calls.every((c) => !/display=/.test(c.url)), 'never counted as a shop screen');
+  r = w.ask({ action: 'scanstatus' });
+  eq(r.scan.running, false);
+  eq(r.scan.found.map((x) => [x.ip, x.fw, x.inHg, x.noSensor, x.used]), [['192.168.7.30', '1.11', -18.2, false, true], ['192.168.7.31', null, null, true, false]]);
+  eq(w.sent, [], 'nothing sent to the machine');
+});
+
+test('find: only home networks; a second search waits; unanswered addresses are given up after 6 s', () => {
+  for (const bad of ['8.8.8', '172.32.1', '192.169.0', '300.1.1', '', null, 7, ['192.168.1']]) {
+    const w = scanWorld();
+    const r = w.ask({ action: 'scan', network: bad });
+    ok(/home network/.test(r.scan.error), String(bad));
+    eq(w.calls.length, 0, String(bad));
+  }
+  const w = scanWorld();
+  w.ask({ action: 'scan', network: '10.0.4' });
+  w.ask({ action: 'scan', network: '10.0.5' });
+  ok(w.calls.every((c) => /^http:\/\/10\.0\.4\./.test(c.url)), 'still the first search');
+  for (let t = 0; t < 40; t++) { w.now += 1000; w.tick(); }
+  const r = w.ask({ action: 'scanstatus' });
+  eq([r.scan.running, r.scan.done, r.scan.found.length], [false, 254, 0], 'done although nothing answered');
+});
+
 const WINDOW = fs.readFileSync(path.join(__dirname, '..', 'plugin', 'config.html'), 'utf8');
 const WSCRIPT = WINDOW.slice(WINDOW.indexOf('<script>'));
 test('devices page: an update is only sent from "Update now", after its confirmation', () => {
   eq(WSCRIPT.split("action: 'update'").length - 1, 1, 'one place sends it');
   const yes = WSCRIPT.slice(WSCRIPT.indexOf("$('vgd-yes').addEventListener"), WSCRIPT.indexOf("$('vg-zero').addEventListener"));
   ok(/action: 'update'/.test(yes) && /if \(confirming !== pick\) return;/.test(yes), 'only from the confirmation of the device shown');
-  const go = WSCRIPT.slice(WSCRIPT.indexOf("$('vgd-go').addEventListener"), WSCRIPT.indexOf("$('vgd-cancel')"));
+  const go = WSCRIPT.slice(WSCRIPT.indexOf("$('vgd-go').addEventListener"), WSCRIPT.indexOf("$('vg-sum').addEventListener"));
   ok(!/fwAsk\(/.test(go), 'Update only opens the confirmation');
   ok(!/window\.confirm\([^)]*Update/.test(WSCRIPT), 'no browser dialog for an update');
   ok(/data-page="devices"/.test(WINDOW) && /data-page="gauge"/.test(WINDOW), 'Gauge | Devices at the top');

@@ -815,12 +815,97 @@ function vgFwStep(now) {
   if (now - job.at > 120000 + VG_FW_SEND_MS + 30000) fin(false, 'The update took too long');
 }
 
+// ---------- finding the gauge on the network ----------
+// "Find" asks every address of one private network (for example 192.168.1.1 to .254) for /api/vacuum,
+// which the gauge answers with "kind":"gauge" (or with "sensor not connected" before its sensor is wired).
+// Only when the window asks. At most VG_SCAN_BATCH questions are out at once. Nothing is changed on what is found.
+var VG_SCAN_BATCH = 48;
+var VG_SCAN_TIMEOUT_MS = 1500;
+var VG_SCAN_STALE_MS = 6000;
+var VG_SCAN_MAX_FOUND = 20;
+var vgScan = { prefix: '', running: false, gen: 0, next: 1, out: [], done: 0, found: [], endedAt: 0, error: null };
+
+function vgScanPrefix(text) {
+  var m = /^\s*(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\.\d{1,3})?\s*$/.exec(typeof text === 'string' ? text : '');
+  if (!m) return null;
+  var a = +m[1], b = +m[2], c = +m[3];
+  if (a > 255 || b > 255 || c > 255) return null;
+  if (!(a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168))) return null;
+  return a + '.' + b + '.' + c;
+}
+
+function vgScanStart(text, now) {
+  var prefix = vgScanPrefix(text);
+  if (!pluginContext.http) { vgScan.error = 'Not available on this ncSender version'; return; }
+  if (!prefix) { vgScan.error = 'Enter a home network address, for example 192.168.1 (it starts with 192.168, 10 or 172.16 to 172.31).'; return; }
+  if (vgScan.running) return;
+  vgScan = { prefix: prefix, running: true, gen: vgScan.gen + 1, next: 1, out: [], done: 0, found: [], endedAt: 0, error: null };
+  vgScanPump(now);
+}
+
+function vgScanPump(now) {
+  while (vgScan.running && vgScan.out.length < VG_SCAN_BATCH && vgScan.next <= 254) vgScanAsk(vgScan.prefix + '.' + (vgScan.next++), now);
+  if (vgScan.running && vgScan.next > 254 && !vgScan.out.length) { vgScan.running = false; vgScan.endedAt = now; }
+}
+
+function vgScanAsk(ip, now) {
+  var gen = vgScan.gen;
+  var call = { ip: ip, at: now, over: false };
+  var finish = function (res) {
+    if (call.over || gen !== vgScan.gen) return;
+    call.over = true;
+    var i = vgScan.out.indexOf(call);
+    if (i >= 0) vgScan.out.splice(i, 1);
+    vgScan.done++;
+    var found = vgScanFound(ip, res);
+    if (found && vgScan.found.length < VG_SCAN_MAX_FOUND) vgScan.found.push(found);
+    vgScanPump(Date.now());
+  };
+  vgScan.out.push(call);
+  var sent = false;
+  try { sent = pluginContext.http.request({ url: 'http://' + ip + '/api/vacuum', timeoutMs: VG_SCAN_TIMEOUT_MS }, finish) !== false; } catch (e) { sent = false; }
+  if (!sent) finish(null);
+}
+
+function vgScanFound(ip, res) {
+  if (!res || typeof res.body !== 'string') return null;
+  var body = null;
+  try { body = JSON.parse(res.body); } catch (e) { return null; }
+  if (!body || typeof body !== 'object') return null;
+  var noSensor = res.status === 503 && body.error === 'sensor not connected';
+  if (!noSensor && !(res.ok && body.kind === 'gauge')) return null;
+  var current = VG.cfg && typeof VG.cfg.device === 'string' ? VG.cfg.device.replace(/^https?:\/\//, '').replace(/[\/:].*$/, '').toLowerCase() : '';
+  return {
+    ip: ip,
+    name: typeof body.name === 'string' ? body.name.slice(0, 40) : '',
+    fw: typeof body.fw === 'string' ? body.fw.slice(0, 16) : null,
+    chip: typeof body.chip === 'string' ? body.chip.slice(0, 16) : null,
+    inHg: typeof body.inHg === 'number' && isFinite(body.inHg) ? Math.round(body.inHg * 10) / 10 : null,
+    noSensor: noSensor,
+    used: current === ip || (!!VG.ip && VG.ip === ip)
+  };
+}
+
+function vgScanTick(now) {
+  if (!vgScan.running) return;
+  for (var i = vgScan.out.length - 1; i >= 0; i--) {
+    var call = vgScan.out[i];
+    if (now - call.at >= VG_SCAN_STALE_MS) { call.over = true; vgScan.out.splice(i, 1); vgScan.done++; }
+  }
+  vgScanPump(now);
+}
+
+function vgScanStatus() {
+  return { prefix: vgScan.prefix, running: vgScan.running, done: vgScan.done, total: vgScan.prefix ? 254 : 0, found: vgScan.found, error: vgScan.error };
+}
+
 function vgTick() {
   var now = Date.now();
   try { vgPoll(now); } catch (e) { VG.busy = false; VG.lastError = String(e && e.message ? e.message : e); }
   try { vgGuard(now); } catch (e2) { VG.guardError = String(e2 && e2.message ? e2.message : e2); }
   try { vgStopStep(now); } catch (e3) { VG.seq = null; VG.guardError = String(e3 && e3.message ? e3.message : e3); }
   try { vgSafeZStep(now); } catch (e7) { VG.safeZ.busy = false; VG.guardError = String(e7 && e7.message ? e7.message : e7); }
+  try { vgScanTick(now); } catch (e9) { vgScan.running = false; vgScan.error = String(e9 && e9.message ? e9.message : e9); }
   try { vgFwStep(now); } catch (e8) { VG.fw.job = null; VG.guardError = String(e8 && e8.message ? e8.message : e8); }
   try { vgDiagStep(now); } catch (e6) { VG.guardError = String(e6 && e6.message ? e6.message : e6); }
   try { vgPanelApply(); } catch (e5) { VG.guardError = String(e5 && e5.message ? e5.message : e5); }
@@ -845,6 +930,10 @@ function onRequest(payload) {
       }) !== false;
     } catch (ez) { asked = false; }
     return asked ? { ok: true } : { ok: false, error: 'Could not reach the gauge' };
+  }
+  if (action === 'scan' || action === 'scanstatus') {
+    if (action === 'scan') vgScanStart(payload.network, now);
+    return { scan: vgScanStatus() };
   }
   if (action === 'updates' || action === 'update') {
     vgFwFetchList(now);

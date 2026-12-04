@@ -260,10 +260,30 @@
     .vgd-ring { width: 104px; height: 104px; }
   }
   @media (max-width: 480px) { .plugin-dialog-container .vg-head { flex-wrap: wrap; } }
+  /* Status line in the top bar, Find, and the guide when the gauge does not answer */
+  .vg-sum { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 40%; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--color-border, #3a4652); background: transparent; color: inherit; font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer; }
+  .vg-sum[hidden], .vg-guide[hidden], .vg-find[hidden] { display: none; }
+  .vg-sum span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vg-sum.warn { border-color: #f5b83d; } .vg-sum.bad { border-color: #e5484d; }
+  .vg-sumdot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: #7d8a96; }
+  .vg-line { display: flex; gap: 8px; align-items: center; }
+  .vg-line input { flex: 1; min-width: 0; }
+  .vg-line label { font-size: .85rem; color: var(--color-text-secondary, #9aa7b3); }
+  .vg-find { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 4px; padding: 10px; border: 1px solid var(--color-border, #3a4652); border-radius: 8px; }
+  .vg-find #vg-net { max-width: 9em; }
+  .vg-found { display: flex; flex-direction: column; gap: 6px; }
+  .vg-fd { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--color-surface-muted, #1c252e); }
+  .vg-fd span { flex: 1; min-width: 0; font-size: .85rem; line-height: 1.35; }
+  .vg-fd small { display: block; color: var(--color-text-secondary, #9aa7b3); }
+  .vg-guide { border-left: 4px solid var(--color-accent, #1abc9c); padding: 6px 0 8px 12px; margin: 4px 0 10px; font-size: .88rem; line-height: 1.5; }
+  .vg-guide ol { margin: 6px 0 10px; padding-left: 1.3em; }
+  .vg-guide a { color: var(--color-accent, #1abc9c); }
+  @media (max-width: 560px) { .plugin-dialog-container .vg-head h3 { flex-basis: 100%; } .vg-sum { max-width: none; flex: 1; } }
 </style>
 
 <div class="vg-root" id="vg-root">
   <div class="vg-head"><h3>Vacuum Gauge</h3>
+    <button class="vg-sum" id="vg-sum" type="button" hidden><span class="vg-sumdot" id="vg-sum-dot"></span><span id="vg-sum-text"></span></button>
     <div class="vg-pages" id="vg-pages" role="tablist">
       <button type="button" role="tab" data-page="gauge" aria-selected="true">Gauge</button>
       <button type="button" role="tab" data-page="devices" aria-selected="false">Devices<span class="vgd-pill" id="vg-pages-pill" hidden></span></button>
@@ -377,11 +397,25 @@
     <div class="vg-form">
       <div class="vg-cols"><div class="vg-sec">
       <h4>Gauge</h4>
+      <div class="vg-guide" id="vg-guide" hidden>
+        <b>The gauge isn't answering</b>
+        <ol>
+          <li>Check that the gauge is powered. A new gauge needs its WiFi set once: see the <a id="vg-guide-flasher" target="_blank" rel="noopener">web flasher</a>.</li>
+          <li><b>Find</b> it on your network, then press <b>Use</b>.</li>
+          <li>Press <b>Save</b>. The dial shows the vacuum within a second.</li>
+        </ol>
+        <button class="vg-btn vg-primary" id="vg-guide-find" type="button">Find my gauge</button>
+      </div>
       <div class="vg-row vg-wide">
         <label for="vg-device">Gauge address
           <small>Name or IP of the ESP32, e.g. vac-gauge.local or 192.168.1.50. For an ESPHome build, paste the full sensor URL.</small>
         </label>
-        <input id="vg-device" type="text" autocomplete="off" spellcheck="false">
+        <div class="vg-line"><input id="vg-device" type="text" autocomplete="off" spellcheck="false"><button class="vg-btn" id="vg-find" type="button">Find</button></div>
+      </div>
+      <div class="vg-find" id="vg-find-box" hidden>
+        <div class="vg-line"><label for="vg-net">Network</label><input id="vg-net" type="text" placeholder="192.168.1" autocomplete="off" spellcheck="false" inputmode="decimal"><button class="vg-btn vg-primary" id="vg-scan" type="button">Search</button></div>
+        <div class="vg-note" id="vg-scan-out"></div>
+        <div class="vg-found" id="vg-found"></div>
       </div>
       <div class="vg-row">
         <label for="vg-green">Green at or stronger than<small>inHg of vacuum that holds your work</small></label>
@@ -1044,8 +1078,68 @@
     if (text !== machineText) { machineText = text; $('vg-machine').textContent = text; }
   }
 
+  // ---- the status line in the top bar, Find, and the guide ----
+  var lastReading = null, sumGo = null, findOpen = false, seenOk = false;
+  function renderSummary() {
+    var r = lastReading, ok = !!(r && r.ok && typeof r.inHg === 'number');
+    if (ok) seenOk = true;
+    var up = fw.last && fw.last.devices ? fw.last.devices.filter(function (d) { return d.state === 'available'; })[0] : null;
+    var m = !r ? { k: '', t: 'Connecting to the gauge…', go: null }
+      : !ok ? { k: 'bad', t: "The gauge isn't answering", go: 'find' }
+      : r.guard && r.guard.stopping ? { k: 'bad', t: 'Vacuum lost: stopping the job', go: null }
+      : r.guard && r.guard.weak ? { k: 'warn', t: 'Vacuum below the minimum', go: null }
+      : up ? { k: '', t: 'Firmware update for the ' + (up.id === 'gauge' ? 'gauge' : up.name), go: 'devices' }
+      : { k: 'ok', t: 'Gauge connected', go: null };
+    sumGo = m.go;
+    var el = $('vg-sum');
+    el.hidden = false;
+    el.className = 'vg-sum' + (m.k === 'bad' || m.k === 'warn' ? ' ' + m.k : '');
+    $('vg-sum-dot').style.background = m.k === 'ok' ? '#3fb950' : m.k === 'bad' ? '#e5484d' : m.k === 'warn' ? '#f5b83d' : '#7d8a96';
+    $('vg-sum-text').textContent = m.t;
+    el.title = m.go === 'find' ? 'Find the gauge on the network' : m.go === 'devices' ? 'Open Devices' : '';
+    // The guide: only while the gauge has not answered in this window.
+    $('vg-guide').hidden = !(r && !ok && !seenOk);
+    $('vg-guide-find').hidden = findOpen;
+  }
+  function guessNetwork() {
+    var hosts = [location.hostname, ($('vg-device').value || '').replace(/^https?:\/\//, '').replace(/[\/:].*$/, '')];
+    if (lastReading && lastReading.diag && lastReading.diag.ip) hosts.unshift(lastReading.diag.ip);
+    if (findState && findState.prefix) hosts.unshift(findState.prefix + '.1');
+    for (var i = 0; i < hosts.length; i++) {
+      var m = /^(10|172|192)\.(\d{1,3})\.(\d{1,3})\.\d{1,3}$/.exec(hosts[i] || '');
+      if (m && (m[1] !== '192' || m[2] === '168') && (m[1] !== '172' || (+m[2] >= 16 && +m[2] <= 31))) return m[1] + '.' + m[2] + '.' + m[3];
+    }
+    return '192.168.1';
+  }
+  var findState = null, findTimer = null;
+  function renderFind() {
+    $('vg-find-box').hidden = !findOpen;
+    if (findOpen && !$('vg-net').value) $('vg-net').value = guessNetwork();
+    var sc = findState || {};
+    $('vg-scan').disabled = !!sc.running;
+    $('vg-scan').textContent = sc.running ? 'Searching…' : 'Search';
+    $('vg-scan-out').textContent = sc.error ? sc.error : sc.running ? 'Asking every address on ' + sc.prefix + '.x … ' + Math.round(100 * sc.done / Math.max(1, sc.total)) + '%' :
+      sc.prefix ? (sc.found.length ? 'Found ' + sc.found.length + ' gauge' + (sc.found.length === 1 ? '' : 's') + ' on ' + sc.prefix + '.x.' : 'No gauge answered on ' + sc.prefix + '.x. Check it is powered and on the same WiFi, or try another network.') :
+      'Searches your network for the gauge. Nothing is changed.';
+    $('vg-found').innerHTML = (sc.found || []).map(function (x) {
+      var what = (x.name || 'Vacuum Gauge') + (x.fw ? ' · firmware ' + x.fw : '');
+      var note = x.noSensor ? x.ip + ' · the sensor is not connected' : x.ip + (typeof x.inHg === 'number' ? ' · reads ' + x.inHg.toFixed(1) + ' inHg' : '') + (x.used ? ' · the one set here' : '');
+      return '<div class="vg-fd"><span><b>' + fwEsc(what) + '</b><small>' + fwEsc(note) + '</small></span><button class="vg-btn vg-primary" type="button" data-ip="' + fwEsc(x.ip) + '">Use</button></div>';
+    }).join('');
+  }
+  function findPoll() {
+    fwAsk({ action: 'scanstatus' }).then(function (r) {
+      if (!document.body.contains(root) || !r || !r.scan) return;
+      findState = r.scan; renderFind();
+      if (findState.running) findTimer = setTimeout(findPoll, 700);
+    });
+  }
+  function openFind() { findOpen = true; renderFind(); renderSummary(); $('vg-net').focus(); }
+
   function render(reading, cfg) {
     if (!document.body.contains(root)) return false;   // dialog closed: unsubscribe
+    lastReading = reading;
+    try { renderSummary(); } catch (eSum) {}
     if (reading && reading.guard) {
       var dn = reading.guard.displays || 0, dk = reading.guard.displaysKnown === true, gf = reading.guard.gaugeFw || null;
       if (dn !== displaysOn || dk !== displaysKnown || gf !== gaugeFw) { displaysOn = dn; displaysKnown = dk; gaugeFw = gf; showLift(); }
@@ -1237,6 +1331,7 @@
 
   function fwRender(r) {
     if (r !== undefined) fw.last = r;
+    try { renderSummary(); } catch (eSum) {}
     r = fw.last;
     var devs = r && r.devices ? r.devices : [];
     var busyAny = devs.some(busyOf);
@@ -1359,6 +1454,27 @@
   $('vgd-go').addEventListener('click', function () {
     var d = (fw.last && fw.last.devices || []).filter(function (x) { return x.id === pick; })[0];
     if (d && d.state === 'available' && !$('vgd-go').disabled) { confirming = d.id; fwRender(); }
+  });
+  $('vg-sum').addEventListener('click', function () {
+    if (sumGo === 'find') { if (page !== 'gauge') showPage('gauge'); openFind(); }
+    else if (sumGo === 'devices') showPage('devices');
+  });
+  $('vg-find').addEventListener('click', function () { findOpen = !findOpen; renderFind(); renderSummary(); });
+  $('vg-guide-find').addEventListener('click', openFind);
+  $('vg-guide-flasher').href = 'https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/';
+  $('vg-scan').addEventListener('click', function () {
+    fwAsk({ action: 'scan', network: $('vg-net').value }).then(function (r) {
+      if (!r || !r.scan) { findState = { error: 'Find needs the Vacuum Gauge plugin running in ncSender 2.0.225 or newer.' }; renderFind(); return; }
+      findState = r.scan; renderFind(); clearTimeout(findTimer); if (findState.running) findTimer = setTimeout(findPoll, 700);
+    });
+  });
+  $('vg-found').addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('button[data-ip]') : null;
+    if (!b) return;
+    $('vg-device').value = b.getAttribute('data-ip');
+    findOpen = false; renderFind(); renderSummary();
+    $('vg-device').dispatchEvent(new Event('input', { bubbles: true }));
+    $('vg-save').focus();
   });
   $('vgd-cancel').addEventListener('click', function () { confirming = null; fwRender(); });
   $('vgd-yes').addEventListener('click', function () {
