@@ -11,6 +11,7 @@
   .vg-head { display: flex; align-items: center; gap: 14px; padding: 12px 18px 0; }
   .vg-head #vg-close { display: none; }
   .plugin-dialog-container .vg-head #vg-close { display: inline-block; }
+  .vg-root .vg-btn.vg-close { min-height: 44px; padding: 0 22px; font-size: .95rem; }
   .vg-grid { display: grid; grid-template-columns: minmax(220px, 36%) 1fr; grid-template-areas: "scene scene" "dial form"; gap: 22px; align-items: start; padding: 18px 20px 20px; }
   .vg-dial { grid-area: dial; } .vg-scene { grid-area: scene; } .vg-form { grid-area: form; }
   .vg-cols { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -267,7 +268,7 @@
       <button type="button" role="tab" data-page="gauge" aria-selected="true">Gauge</button>
       <button type="button" role="tab" data-page="devices" aria-selected="false">Devices<span class="vgd-pill" id="vg-pages-pill" hidden></span></button>
     </div>
-    <button class="vg-btn" id="vg-close" type="button">Close</button></div>
+    <button class="vg-btn vg-primary vg-close" id="vg-close" type="button">Close</button></div>
   <div class="vgd" id="vgd" hidden>
     <nav class="vgd-nav" id="vgd-nav" role="tablist" aria-label="Devices"></nav>
     <div class="vgd-main">
