@@ -187,13 +187,16 @@
   .vg-root .vg-pages button[aria-selected="true"] { background: var(--color-surface-muted, #1c252e); color: var(--color-text-primary, #e8edf2); box-shadow: 0 1px 3px rgb(0 0 0 / .25); }
   .vgd-pill { flex: none; min-width: 16px; height: 16px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; padding: 0 4px; background: color-mix(in srgb, var(--color-accent, #1abc9c) 20%, transparent); color: var(--color-accent, #1abc9c); }
   .vgd-pill.busy { background: color-mix(in srgb, #9aa7b3 18%, transparent); color: var(--color-text-secondary, #9aa7b3); }
-  .vgd { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); overflow: hidden; }
+  .vgd { flex: 1; min-height: 0; display: grid; grid-template-columns: 270px minmax(0, 1fr); overflow: hidden; }
   .vgd[hidden] { display: none; }
   .vgd-nav { display: flex; flex-direction: column; gap: 6px; padding: 16px 12px; border-right: 1px solid var(--color-border, #3a4652); overflow-y: auto; min-width: 0; }
   .vg-root .vgd-nav button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; width: 100%; min-width: 0; background: transparent; border: 0; border-radius: 8px; color: var(--color-text-secondary, #9aa7b3); font: inherit; font-size: .9rem; text-align: left; cursor: pointer; }
   .vg-root .vgd-nav button:hover { background: color-mix(in srgb, #fff 5%, transparent); color: var(--color-text-primary, #e8edf2); }
   .vg-root .vgd-nav button[aria-selected="true"] { background: linear-gradient(90deg, color-mix(in srgb, var(--color-accent, #1abc9c) 16%, transparent), color-mix(in srgb, var(--color-accent, #1abc9c) 8%, transparent)); color: var(--color-text-primary, #e8edf2); }
-  .vgd-nav .vgd-name { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Long product names wrap onto a second line rather than being cut; a part number is never split at its dashes. */
+  .vgd-nav .vgd-name { flex: 1; min-width: 0; font-weight: 500; line-height: 1.3; overflow-wrap: normal; }
+  .vg-root .whole { white-space: nowrap; }
+  .vgd-grid .vgd-f.wide { grid-column: 1 / -1; }
   .vgd-nav button[aria-selected="true"] .vgd-name { font-weight: 600; }
   .vgd-nav .vgd-none { font-size: .82rem; color: var(--color-text-secondary, #9aa7b3); padding: 6px 10px; line-height: 1.45; }
   .vgd-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #9aa7b3; opacity: .35; }
@@ -1330,8 +1333,14 @@
   }
   var STEP = { downloading: 0, sending: 1, restarting: 2 };
   function busyOf(d) { return d.state === 'downloading' || d.state === 'sending' || d.state === 'restarting'; }
+  /** Text with each dashed word (a part number such as ESP32-S3-Touch-LCD-5B) kept whole: wraps between words, never at a dash. */
+  function whole(text) {
+    return String(text).split(' ').map(function (w) { return w.indexOf('-') > 0 ? '<span class="whole">' + fwEsc(w) + '</span>' : fwEsc(w); }).join(' ');
+  }
   function field(label, value, mono) {
-    return '<div class="vgd-f"><i>' + fwEsc(label) + '</i><span' + (mono ? ' class="mono"' : '') + '>' + (value === null || value === undefined || value === '' ? '—' : fwEsc(value)) + '</span></div>';
+    // A long part number takes the whole row of its card rather than running past its edge.
+    var wide = /\S{18,}/.test(String(value === null || value === undefined ? '' : value));
+    return '<div class="vgd-f' + (wide ? ' wide' : '') + '"><i>' + fwEsc(label) + '</i><span' + (mono ? ' class="mono"' : '') + '>' + (value === null || value === undefined || value === '' ? '—' : whole(value)) + '</span></div>';
   }
   function tile(label, value, sub, kind, subKind) {
     return '<div class="vgd-tile' + (kind ? ' ' + kind : '') + '"><i>' + fwEsc(label) + '</i><b>' + fwEsc(value) + '</b><small' + (subKind ? ' class="' + subKind + '"' : '') + '>' + fwEsc(sub || '') + '</small></div>';
@@ -1375,7 +1384,7 @@
     $('vgd-nav').innerHTML = devs.map(function (d) {
       var dot = d.missing || d.state === 'offline' ? ' bad' : ' on';
       var badge = busyOf(d) ? '<span class="vgd-pill busy">…</span>' : d.state === 'available' ? '<span class="vgd-pill">↑</span>' : '';
-      return '<button type="button" role="tab" data-id="' + fwEsc(d.id) + '" aria-selected="' + (d.id === pick ? 'true' : 'false') + '"><span class="vgd-dot' + dot + '"></span><span class="vgd-name">' + fwEsc(d.name) + '</span>' + badge + '</button>';
+      return '<button type="button" role="tab" data-id="' + fwEsc(d.id) + '" aria-selected="' + (d.id === pick ? 'true' : 'false') + '"><span class="vgd-dot' + dot + '"></span><span class="vgd-name">' + whole(d.name) + '</span>' + badge + '</button>';
     }).join('') + (devs.length < 2 ? '<div class="vgd-none">Shop screens show up here while they are switched on.</div>' : '');
     if (!r || !r.devices) {
       empty.hidden = false; one.hidden = true;
@@ -1386,7 +1395,7 @@
     var d = devs.filter(function (x) { return x.id === pick; })[0];
     var isGauge = d.id === 'gauge';
     var online = !d.missing && d.state !== 'offline';
-    $('vgd-title').textContent = d.name;
+    $('vgd-title').innerHTML = whole(d.name);
     var conn = online ? ['Connected', 'ok'] : ['Offline', 'warn'];
     var chips = '<span class="vgd-chip ' + conn[1] + '">' + conn[0] + '</span>';
     if (d.chip) chips += '<span class="vgd-chip">' + fwEsc(d.chip) + '</span>';
@@ -1403,7 +1412,7 @@
     if (confirming && (confirming !== d.id || !can)) confirming = null;
     $('vgd-confirm').hidden = confirming !== d.id;
     if (confirming === d.id) {
-      $('vgd-confirm-title').textContent = 'Update the ' + (isGauge ? 'gauge' : d.name) + ' to ' + d.latest + '?';
+      $('vgd-confirm-title').innerHTML = whole('Update the ' + (isGauge ? 'gauge' : d.name) + ' to ' + d.latest + '?');
       $('vgd-confirm-text').textContent = 'ncSender downloads the firmware and sends it to ' + (isGauge ? 'the gauge' : 'the screen') + ' over WiFi, then it restarts. That takes about a minute. ' +
         (isGauge ? 'The vacuum reading is gone while it restarts: do not start a job until it is back. ' : '') + 'Its WiFi and settings stay. Keep it switched on.';
     }

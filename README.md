@@ -1,6 +1,6 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.11.0** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
+**Version 1.11.1** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
 
 A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressure sensor on the vacuum line, and a plugin shows the reading inside [ncSender](https://github.com/siganberg/ncSender). If the vacuum drops during a job, it can warn you, pause, or stop the job and raise Z.
 
@@ -18,7 +18,7 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 - **Pin = check on, unpin = off.** Unpin the mini gauge when you use clamps. Other choices under "Check the vacuum": *Pinned or display on*, *Always*, *Vacuum jobs only*.
 - **Start pump / Stop pump button**, when the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin is installed with a vacuum pump set up. Stop is locked while a job runs.
 - **Dial direction:** green on the left as standard, or turned round.
-- **Shop displays** (optional) show the vacuum anywhere in the shop.
+- **Displays** (optional) show the vacuum anywhere in the shop.
 - **Firmware updates over WiFi:** after the first USB flash, the gauge and the shop displays update from the plugin window. No cable, no flasher.
 - **Update the plugin from its window:** when a new version is out, the window says so and **Update now** installs it. Your settings are kept.
 
@@ -62,7 +62,7 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 
 After the first flash with a USB cable, the gauge and the shop displays update from ncSender. Open **Tools → Vacuum Gauge** and choose **Devices** at the top. Like ncSender's own Accessories window, it lists the gauge and every shop screen that is switched on, each with a green dot when it answers and an arrow when there is a newer version. For the one you pick it shows its connection, the firmware it runs and the newest one, and for the gauge its vacuum, WiFi signal and how long it has been running. **Update** asks you to confirm, then ncSender downloads the firmware, sends it over WiFi and shows the device restarting and coming back on the new version. Updates wait while a job is running or the machine moves.
 
-![The Devices page: the gauge and two shop screens are listed on the left with their dots. The Waveshare screen is picked, Update to v1.10 is confirmed, and the page shows it downloading, sending, restarting and coming back on 1.10.](docs/devices.gif)
+![The Devices page: the gauge and two displays, M5Stack CoreS3 Lite and Waveshare ESP32-S3-Touch-LCD-5B, are listed on the left with their dots. The Waveshare screen is picked, Update to v1.10 is confirmed, and the page shows it downloading, sending, restarting and coming back on 1.10.](docs/devices.gif)
 
 - The plugin downloads the firmware from this project's web flasher and sends it to the device over your network. The devices don't need internet.
 - Each device checks that the firmware is meant for it and that it arrived whole (a checksum) before using it. Its WiFi and other settings stay.
@@ -72,7 +72,7 @@ After the first flash with a USB cable, the gauge and the shop displays update f
 - Needs gauge 1.11, CoreS3 display 1.15 or Waveshare display 1.10 or newer, flashed once with the web flasher. Older firmware, and the 1.8.0-beta.1 test firmware, shows **needs one USB flash** or refuses the update: flash it once more with USB.
 - Needs internet on the ncSender computer, to fetch the firmware.
 
-## Shop display (optional)
+## Display (optional)
 
 An **M5Stack CoreS3 Lite** or a **Waveshare ESP32-S3-Touch-LCD-5B** (5 inch) shows the vacuum on its own screen over WiFi. Flash it with the same [web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/).
 
@@ -89,7 +89,7 @@ An **M5Stack CoreS3 Lite** or a **Waveshare ESP32-S3-Touch-LCD-5B** (5 inch) sho
 To set it up:
 1. In ncSender, update **Shelly Dust & Vacuum** to 0.7.3 or newer.
 2. Find the ncSender computer's IP address. It's in the browser's address bar when you open ncSender: for `http://192.168.1.20:8090` it is `192.168.1.20`. With the ncSender app, look it up on that computer (Mac: System Settings → Wi-Fi → Details; Windows: `ipconfig`).
-3. In the [web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/), choose **Shop Display: M5Stack CoreS3 Lite**, fill in the WiFi and gauge address, and type that IP in **ncSender computer address**. Flash with Chrome or Edge over USB-C.
+3. In the [web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/), choose **Display: M5Stack CoreS3 Lite**, fill in the WiFi and gauge address, and type that IP in **ncSender computer address**. Flash with Chrome or Edge over USB-C.
 
 If something is wrong, the strip says what: **No reply from ncSender** (wrong address, or ncSender not running), **Update Shelly Dust & Vacuum** (plugin older than 0.7.3), **not in ncSender** (plugin not installed; shown for two minutes after start-up) or **no Shelly address set**. No strip at all means the ncSender address is empty.
 

@@ -498,9 +498,9 @@ test('updates: the gauge and its screens are listed with their version and the n
   const r = w.ask({ action: 'updates' });
   eq(r.devices.map((d) => [d.id, d.name, d.fw, d.latest, d.state]), [
     ['gauge', 'Gauge', '1.9', '1.10', 'available'],
-    ['screen:192.168.1.60', 'CoreS3 Lite screen', '1.14', '1.14', 'current'],
-    ['screen:192.168.1.61', 'Waveshare 5 inch screen', '1.8', '1.9', 'available'],
-    ['screen:192.168.1.62', 'Shop display', null, null, 'usb']]);
+    ['screen:192.168.1.60', 'M5Stack CoreS3 Lite', '1.14', '1.14', 'current'],
+    ['screen:192.168.1.61', 'Waveshare ESP32-S3-Touch-LCD-5B', '1.8', '1.9', 'available'],
+    ['screen:192.168.1.62', 'Display', null, null, 'usb']]);
   eq(r.blocked, null);
   eq(r.canSend, true);
   eq(w.requests.filter((u) => /manifest/.test(u)).length, 1, 'the list is read once');
@@ -853,6 +853,25 @@ test('update from the window: only Update now installs, and only after asking ab
   const go = code.slice(code.indexOf("el('vgu-upd-go').addEventListener"));
   if (!(go.indexOf('jobBusy()') >= 0 && go.indexOf('jobBusy()') < go.indexOf("/update'"))) throw new Error('the job is asked about before the update');
   if (/window\.(confirm|alert)\(/.test(code)) throw new Error('no browser dialogs');
+});
+
+// ---- the real product names, the same in the flasher, the Devices page and the guide ----
+test('names: the flasher offers each firmware under the real product name', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'docs', 'flasher', 'manifest.json'), 'utf8'));
+  eq(m.firmwares.map((f) => f.name), ['Vacuum Gauge: M5Stack Atom-Lite', 'Display: M5Stack CoreS3 Lite', 'Display: Waveshare ESP32-S3-Touch-LCD-5B']);
+  ok(/Unit Tube Pressure/.test(m.firmwares[0].description) && /U130/.test(m.firmwares[0].description), 'the gauge text names the sensor');
+  ok(/not the ESP32-S3-LCD-5B without touch/.test(m.firmwares[2].description), 'the Waveshare text warns about the board without touch');
+  const page = fs.readFileSync(path.join(__dirname, '..', 'docs', 'flasher', 'index.html'), 'utf8');
+  ok(!/Shop Display|Waveshare 5 inch/.test(page), 'no old name left on the flasher page');
+  ok(/\.choice \.name \.nowrap \{ white-space: nowrap; \}/.test(page), 'a part number in a title is kept whole');
+});
+test('names: the Devices page uses the same names and keeps a part number whole', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'plugin', 'commands.js'), 'utf8');
+  ok(/cores3: 'M5Stack CoreS3 Lite', ws5b: 'Waveshare ESP32-S3-Touch-LCD-5B'/.test(src), 'device names');
+  const whole = new Function('fwEsc', WINDOW.slice(WINDOW.indexOf('  function whole(text)'), WINDOW.indexOf('  function field(label')) + ' return whole;')((t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+  eq(whole('Waveshare ESP32-S3-Touch-LCD-5B'), 'Waveshare <span class="whole">ESP32-S3-Touch-LCD-5B</span>');
+  eq(whole('Update the <x> to 1.10?'), 'Update the &lt;x> to 1.10?');
+  ok(/\$\('vgd-title'\)\.innerHTML = whole\(d\.name\);/.test(WINDOW) && /<span class="vgd-name">' \+ whole\(d\.name\)/.test(WINDOW), 'title and list use it');
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + (passed + failed) + ' tests');

@@ -2,9 +2,9 @@
   "firmwares": [
     {
       "id": "gauge",
-      "name": "Vacuum Gauge",
+      "name": "Vacuum Gauge: M5Stack Atom-Lite",
       "version": "1.11",
-      "description": "The gauge itself: M5Stack ATOM Lite with the Tube Pressure Unit. Also for other ESP32, S2, S3, C3 and C6 boards. After this first flash it updates over WiFi from the ncSender plugin.",
+      "description": "The gauge itself, with the M5Stack Unit Tube Pressure sensor (also sold as the Tube/Air Pressure Unit, U130). Or another ESP32, S2, S3, C3 or C6 board, picked in the next step. After this first flash it updates over WiFi from the ncSender plugin.",
       "builds": {
         "ESP32": {
           "settingsAddress": 2686976,
@@ -279,7 +279,7 @@
     {
       "id": "display-cores3",
       "kind": "display",
-      "name": "Shop Display: M5Stack CoreS3 Lite",
+      "name": "Display: M5Stack CoreS3 Lite",
       "version": "1.15",
       "description": "Small touch screen that shows the vacuum anywhere in the shop, and a clock when the pump is off. With the Shelly Dust & Vacuum plugin, also the dust extractor and vacuum pump. Also for the CoreS3 and CoreS3 SE. After this first flash it updates over WiFi from the ncSender plugin.",
       "device": "M5Stack CoreS3 Lite",
@@ -317,9 +317,9 @@
       "id": "display-ws5b",
       "kind": "display",
       "clock": true,
-      "name": "Shop Display: Waveshare 5 inch (5B)",
+      "name": "Display: Waveshare ESP32-S3-Touch-LCD-5B",
       "version": "1.10",
-      "description": "Waveshare ESP32-S3-Touch-LCD-5B, 1024 x 600. Shows the vacuum while the pump runs and a clock when it is off. After this first flash it updates over WiFi from the ncSender plugin.",
+      "description": "The 5 inch touch version, 1024 x 600 (not the ESP32-S3-LCD-5B without touch). Shows the vacuum while the pump runs and a clock when it is off. After this first flash it updates over WiFi from the ncSender plugin.",
       "device": "Waveshare ESP32-S3-Touch-LCD-5B",
       "builds": {
         "ESP32-S3": {

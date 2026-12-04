@@ -622,7 +622,7 @@ var VG_FW_LIST_MS = 10 * 60 * 1000;      // read the list again after this
 var VG_FW_SEND_MS = 180000;              // the whole file must arrive within this
 var VG_FW_BACK_MS = 90000;               // the device must be back with the new version within this
 var VG_FW_KINDS = { gauge: 'gauge', 'display-cores3': 'cores3', 'display-ws5b': 'ws5b' };
-var VG_FW_NAMES = { gauge: 'Gauge', cores3: 'CoreS3 Lite screen', ws5b: 'Waveshare 5 inch screen' };
+var VG_FW_NAMES = { gauge: 'Gauge', cores3: 'M5Stack CoreS3 Lite', ws5b: 'Waveshare ESP32-S3-Touch-LCD-5B' };
 var VG_FW_CHIPS = { esp32: 'ESP32', esp32s2: 'ESP32-S2', esp32s3: 'ESP32-S3', esp32c3: 'ESP32-C3', esp32c6: 'ESP32-C6' };
 
 VG.gaugeOta = false;
@@ -718,7 +718,7 @@ function vgFwDevices(now) {
     var d = out[n];
     var entry = list && d.kind ? list[d.kind] : null;
     var build = entry && d.chip ? entry.builds[d.chip] : null;
-    d.name = VG_FW_NAMES[d.kind] || 'Shop display';
+    d.name = VG_FW_NAMES[d.kind] || 'Display';
     d.latest = entry ? entry.version : null;
     d.update = !!(d.ota && build && d.fw && vgVersionNewer(entry.version, d.fw));
     d.state = job && job.id === d.id ? job.state : d.offline ? 'offline' : (!d.ota ? 'usb' : (!list ? 'unknown' : (d.update ? 'available' : (build ? 'current' : 'unknown'))));

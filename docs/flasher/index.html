@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vacuum Gauge Flasher</title>
-<meta name="description" content="Flash the Vacuum Gauge and Shop Display firmware from your browser. No Arduino needed.">
+<meta name="description" content="Flash the Vacuum Gauge and display firmware from your browser. No Arduino needed.">
 <style>
   :root {
     --bg: #f5f6f8; --card: #ffffff; --text: #17202a; --muted: #5d6b78; --line: #d9dee4;
@@ -69,6 +69,7 @@
   .choice input { position: absolute; opacity: 0; }
   .choice .top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
   .choice .name { font-weight: 700; font-size: 18px; }
+  .choice .name .nowrap { white-space: nowrap; }
   .choice .ver { font-weight: 700; color: var(--muted); }
   .choice small { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
   details { margin: 16px 0 0; }
@@ -254,7 +255,7 @@
       <ol>
         <li>In ncSender, update <b>Shelly Dust &amp; Vacuum</b> to 0.7.3 or newer (Settings &rarr; Plugins).</li>
         <li>Find the ncSender computer's address. In a browser it is in the address bar when you open ncSender, for example <code>http://192.168.1.20:8090</code>: the address is <code>192.168.1.20</code>. With the ncSender app, look it up on that computer: on a Mac in System Settings &rarr; Wi-Fi (or Network) &rarr; Details, on Windows by typing <code>ipconfig</code> in a Command Prompt (the IPv4 Address).</li>
-        <li>Here, choose <b>Shop Display: M5Stack CoreS3 Lite</b>, fill in the WiFi and the gauge address, and type that address in <b>ncSender computer address</b>.</li>
+        <li>Here, choose <b>Display: M5Stack CoreS3 Lite</b>, fill in the WiFi and the gauge address, and type that address in <b>ncSender computer address</b>.</li>
         <li>Plug in the display with a USB-C cable, press <b>Connect</b>, pick the display, then press <b>Flash firmware</b>. Use Chrome or Edge on a computer.</li>
       </ol>
       <p>If the strip shows a message instead:</p>
@@ -293,7 +294,7 @@
     <div class="inner">
       <p>The displays can be used in any direction: lying, upright or upside down. Every view has its own layout for an upright screen.</p>
       <p><b>M5Stack CoreS3 Lite:</b> the picture turns by itself when you turn the display, like a phone.</p>
-      <p><b>Waveshare 5 inch:</b> this board has no tilt sensor. Hold a finger on the screen for 2 seconds and the picture turns a quarter turn. Repeat until it is the right way up. It is remembered.</p>
+      <p><b>Waveshare ESP32-S3-Touch-LCD-5B:</b> this board has no tilt sensor. Hold a finger on the screen for 2 seconds and the picture turns a quarter turn. Repeat until it is the right way up. It is remembered.</p>
       <p>The 2 second press also works on the CoreS3 Lite, for example when it lies flat on a table.</p>
     </div>
   </details>
@@ -305,7 +306,7 @@
       <table>
         <tr><th>Where</th><th>Pins</th></tr>
         <tr><td>M5Stack CoreS3 Lite display</td><td>The red Port A</td></tr>
-        <tr><td>Waveshare 5 inch display</td><td>The I2C connector (3V3, GND, SDA, SCL)</td></tr>
+        <tr><td>Waveshare ESP32-S3-Touch-LCD-5B</td><td>The I2C connector (3V3, GND, SDA, SCL)</td></tr>
         <tr><td>ATOM Lite gauge</td><td>Bottom pins: G25 (SDA), G21 (SCL), G, and power from 5V (M5Stack ENV unit) or 3V3 (bare sensor board)</td></tr>
         <tr><td>Other gauge boards</td><td>ESP32-S3: 8 (SDA), 9 (SCL). ESP32-S2: 33, 35. ESP32-C3 and C6: 6, 7</td></tr>
       </table>
@@ -377,7 +378,11 @@ function fillChoices() {
     label.innerHTML = '<input type="radio" name="fw"><span class="top"><span class="name"></span><span class="ver"></span><span class="tag">Latest</span></span><small></small>';
     label.querySelector('input').value = f.id;
     label.querySelector('input').checked = i === 0;
-    label.querySelector('.name').textContent = f.name;
+    // A part number ("ESP32-S3-Touch-LCD-5B") stays in one piece: a narrow screen wraps between words, never at its dashes.
+    f.name.split(' ').forEach((word, i) => {
+      if (i) label.querySelector('.name').appendChild(document.createTextNode(' '));
+      const w = document.createElement('span'); w.className = 'nowrap'; w.textContent = word; label.querySelector('.name').appendChild(w);
+    });
     label.querySelector('.ver').textContent = 'v' + f.version;
     label.querySelector('small').textContent = f.description;
     label.querySelector('input').addEventListener('change', chooseFirmware);
