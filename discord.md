@@ -1,6 +1,6 @@
-**Vacuum Gauge 1.9.0: a Devices page for the gauge and the shop screens**
-• New **Devices** page, laid out like ncSender's Accessories window: the gauge and every shop screen that is switched on, each with a dot that shows whether it answers
-• For each one: its connection, the firmware it runs and the newest one. For the gauge also its vacuum, WiFi signal and how long it has been running
-• **Update** asks first, then shows ncSender downloading the firmware, sending it over WiFi and the device restarting on the new version
-• Updates wait while a job is running or the machine moves
+**Vacuum Gauge 1.10.0: Find your gauge and a status line**
+• **Find** searches your network for the gauge and lists it with the vacuum it reads. Press **Use**, then **Save**. Nothing on the gauge is changed
+• When the gauge doesn't answer, the window shows the steps: power and WiFi, Find, Save
+• A **status line** at the top says if the gauge is connected or what needs attention first (no reply, vacuum too low, a job being stopped, an update). Click it to go there
+• A big **Close** at the top right, the same in every plugin
 Tested in simulation so far. Reports welcome.

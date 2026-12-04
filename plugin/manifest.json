@@ -1,7 +1,7 @@
 {
   "id": "community.vacuum-gauge",
   "name": "Vacuum Gauge",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "minAppVersion": "2.0.225",
   "platforms": {
     "v2": "2.0.225",

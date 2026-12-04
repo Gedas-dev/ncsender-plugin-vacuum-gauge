@@ -1,6 +1,6 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.9.0** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
+**Version 1.10.0** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
 
 A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressure sensor on the vacuum line, and a plugin shows the reading inside [ncSender](https://github.com/siganberg/ncSender). If the vacuum drops during a job, it can warn you, pause, or stop the job and raise Z.
 
@@ -32,7 +32,7 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 
 1. **Gauge:** plug the sensor into the ATOM's Grove port. Open the [web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) in Chrome or Edge, type your WiFi, connect the ATOM with USB and click **Flash firmware**. No Arduino needed.
 2. **Plugin:** download the zip from the [latest release](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest). In ncSender open **Plugins → Install from a ZIP file**. Do not unzip it.
-3. **Set up:** open **Tools → Vacuum Gauge**. Type the gauge's address. With the pump off, click **Zero sensor**. Set your green and red levels and click **Save**.
+3. **Set up:** open **Tools → Vacuum Gauge**. Press **Find** next to the gauge address to search your network, and **Use** on your gauge (or type its address). Click **Save**. With the pump off, click **Zero sensor**. Set your green and red levels and click **Save**.
 
 **Tips**
 
@@ -40,6 +40,14 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 - No WiFi on the gauge? It starts its own network `VacGauge-Setup`. Join it with a phone and set the WiFi there. Hold the board's button for 5 seconds to erase the saved WiFi.
 - Other ESP32, S2, S3, C3 and C6 boards work too: choose yours under **Board and pins** in the flasher.
 - Prefer Arduino? The sources are in [`firmware/`](firmware).
+
+## Find, the status line and the top bar
+
+![The gauge isn't answering: the status line at the top says so and the window shows the steps. Find searches the network and lists two gauges, one without its sensor. Use puts in the address, Save, and the dial shows the vacuum and the status line says the gauge is connected.](docs/find.gif)
+
+- **Find** asks every address of your home network for the gauge, a few seconds in all, and lists what it finds, with the vacuum it reads or a note that its sensor is not connected. **Use** puts the address in; then press **Save**. Nothing on the gauge is changed.
+- **When the gauge doesn't answer** the window shows the steps: power and WiFi (with a link to the web flasher), Find, Save.
+- **Status line:** next to the name at the top, one line says if the gauge is connected, or what needs attention first (no reply, vacuum below the minimum, a job being stopped, a firmware update). Click it to go there.
 
 ## Firmware updates over WiFi
 
