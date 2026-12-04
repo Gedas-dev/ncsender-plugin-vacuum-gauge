@@ -278,7 +278,13 @@
   .vg-guide { border-left: 4px solid var(--color-accent, #1abc9c); padding: 6px 0 8px 12px; margin: 4px 0 10px; font-size: .88rem; line-height: 1.5; }
   .vg-guide ol { margin: 6px 0 10px; padding-left: 1.3em; }
   .vg-guide a { color: var(--color-accent, #1abc9c); }
-  @media (max-width: 560px) { .plugin-dialog-container .vg-head h3 { flex-basis: 100%; } .vg-sum { max-width: none; flex: 1; } }
+  @media (max-width: 560px) {
+    .plugin-dialog-container .vg-head { flex-wrap: wrap; }
+    .plugin-dialog-container .vg-head h3 { order: 0; flex: 1; }
+    .plugin-dialog-container .vg-head #vg-close { order: 1; }
+    .vg-sum { order: 2; max-width: none; flex: 1 1 100%; }
+    .vg-pages { order: 3; flex: 1 1 100%; } .vg-root .vg-pages button { flex: 1; justify-content: center; }
+  }
 </style>
 
 <div class="vg-root" id="vg-root">
