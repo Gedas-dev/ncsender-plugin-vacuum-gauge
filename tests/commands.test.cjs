@@ -674,5 +674,32 @@ test('updates: the manifest grants the file permission the update needs', () => 
   ok(m.permissions.indexOf('files') >= 0 && m.permissions.indexOf('network') >= 0, JSON.stringify(m.permissions));
 });
 
+test('devices page: the updates answer says what the gauge reports, and nothing made up when it is silent', () => {
+  const w = upWorld();
+  w.gauge.rssi = -63; w.gauge.uptimeSec = 3600;
+  w.advance(1000);
+  let g = w.ask({ action: 'updates' }).gauge;
+  eq([g.ok, g.ip, g.rssi, g.uptimeSec, g.error], [true, '192.168.1.50', -63, 3600, null]);
+  ok(typeof g.inHg === 'number');
+  w.gauge = null; w.advance(20000);
+  g = w.ask({ action: 'updates' }).gauge;
+  eq([g.ok, g.inHg], [false, null], 'a silent gauge has no reading');
+  ok(typeof g.error === 'string' && g.error.length > 0);
+  eq(w.sent, []);
+});
+
+const WINDOW = fs.readFileSync(path.join(__dirname, '..', 'plugin', 'config.html'), 'utf8');
+const WSCRIPT = WINDOW.slice(WINDOW.indexOf('<script>'));
+test('devices page: an update is only sent from "Update now", after its confirmation', () => {
+  eq(WSCRIPT.split("action: 'update'").length - 1, 1, 'one place sends it');
+  const yes = WSCRIPT.slice(WSCRIPT.indexOf("$('vgd-yes').addEventListener"), WSCRIPT.indexOf("$('vg-zero').addEventListener"));
+  ok(/action: 'update'/.test(yes) && /if \(confirming !== pick\) return;/.test(yes), 'only from the confirmation of the device shown');
+  const go = WSCRIPT.slice(WSCRIPT.indexOf("$('vgd-go').addEventListener"), WSCRIPT.indexOf("$('vgd-cancel')"));
+  ok(!/fwAsk\(/.test(go), 'Update only opens the confirmation');
+  ok(!/window\.confirm\([^)]*Update/.test(WSCRIPT), 'no browser dialog for an update');
+  ok(/data-page="devices"/.test(WINDOW) && /data-page="gauge"/.test(WINDOW), 'Gauge | Devices at the top');
+  ok(!/pluginContext\.log\(/.test(WINDOW), 'the window never calls pluginContext.log');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + (passed + failed) + ' tests');
 process.exit(failed ? 1 : 0);

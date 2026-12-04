@@ -1,6 +1,6 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.8.2** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
+**Version 1.9.0** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
 
 A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressure sensor on the vacuum line, and a plugin shows the reading inside [ncSender](https://github.com/siganberg/ncSender). If the vacuum drops during a job, it can warn you, pause, or stop the job and raise Z.
 
@@ -43,9 +43,9 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 
 ## Firmware updates over WiFi
 
-After the first flash with a USB cable, the gauge and the shop displays update from ncSender. Open **Tools → Vacuum Gauge** and look under **Firmware updates**: each device shows its version and the newest one. Click a device (or **Open firmware updates**) for the firmware panel, laid out like ncSender's Accessories window, and press **Update** to send the new firmware to it.
+After the first flash with a USB cable, the gauge and the shop displays update from ncSender. Open **Tools → Vacuum Gauge** and choose **Devices** at the top. Like ncSender's own Accessories window, it lists the gauge and every shop screen that is switched on, each with a green dot when it answers and an arrow when there is a newer version. For the one you pick it shows its connection, the firmware it runs and the newest one, and for the gauge its vacuum, WiFi signal and how long it has been running. **Update** asks you to confirm, then ncSender downloads the firmware, sends it over WiFi and shows the device restarting and coming back on the new version. Updates wait while a job is running or the machine moves.
 
-![The firmware panel: the CoreS3 Lite screen is updated from 1.14 to 1.15, the firmware is sent, the screen restarts and shows as updated](docs/updates-animation.gif?v=1.8.2)
+![The Devices page: the gauge and two shop screens are listed on the left with their dots. The Waveshare screen is picked, Update to v1.10 is confirmed, and the page shows it downloading, sending, restarting and coming back on 1.10.](docs/devices.gif)
 
 - The plugin downloads the firmware from this project's web flasher and sends it to the device over your network. The devices don't need internet.
 - Each device checks that the firmware is meant for it and that it arrived whole (a checksum) before using it. Its WiFi and other settings stay.

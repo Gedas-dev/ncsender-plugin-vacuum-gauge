@@ -857,7 +857,19 @@ function onRequest(payload) {
       listError: VG.fw.list ? null : VG.fw.listError,
       checking: !VG.fw.list && VG.fw.listAsking,
       flasher: VG_FW_SITE,
-      devices: vgFwDevices(now)
+      devices: vgFwDevices(now),
+      // For the Devices page: what the gauge itself reports.
+      gauge: {
+        ok: VG.lastOkAt > 0 && now - VG.lastOkAt <= VG_STALE_MS,
+        ip: VG.ip || null,
+        address: VG.cfg ? VG.cfg.device : null,
+        inHg: VG.lastOkAt > 0 && now - VG.lastOkAt <= VG_STALE_MS ? VG.inHg : null,
+        rssi: VG.diag.rssi,
+        uptimeSec: VG.diag.uptimeSec,
+        restarts: VG.diag.restarts,
+        dropouts: VG.diag.dropouts,
+        error: VG.lastOkAt > 0 && now - VG.lastOkAt <= VG_STALE_MS ? null : (VG.lastError || 'No reply from the gauge')
+      }
     };
   }
   var fresh = VG.lastOkAt > 0 && now - VG.lastOkAt <= VG_STALE_MS;

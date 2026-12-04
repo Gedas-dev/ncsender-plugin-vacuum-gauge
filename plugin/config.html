@@ -8,7 +8,9 @@
   .plugin-dialog-container:has(.vg-root) { max-height: none !important; max-width: none !important; }
   .vg-root { width: min(980px, 100%); color: var(--color-text-primary, #e8edf2); font-family: inherit; box-sizing: border-box; text-align: left; }
   .vg-root * { box-sizing: border-box; }
-  .vg-head { display: none; }
+  .vg-head { display: flex; align-items: center; gap: 14px; padding: 12px 18px 0; }
+  .vg-head #vg-close { display: none; }
+  .plugin-dialog-container .vg-head #vg-close { display: inline-block; }
   .vg-grid { display: grid; grid-template-columns: minmax(220px, 36%) 1fr; grid-template-areas: "scene scene" "dial form"; gap: 22px; align-items: start; padding: 18px 20px 20px; }
   .vg-dial { grid-area: dial; } .vg-scene { grid-area: scene; } .vg-form { grid-area: form; }
   .vg-cols { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -166,88 +168,134 @@
   .vg-btn:hover { border-color: var(--color-accent, #1abc9c); }
   .vg-btn.vg-primary { background: var(--color-accent, #1abc9c); border-color: var(--color-accent, #1abc9c); color: #fff; }
   .vg-msg { font-size: 0.82rem; color: var(--color-text-secondary, #9aa7b3); }
-  /* Firmware: a short summary in the settings, and a panel laid out like
-     ncSender's own Accessories window (device list left, cards right). */
-  .vg-root { position: relative; }
-  .vg-fw-sum { display: grid; gap: 6px; }
-  .vg-root .vg-fw-line { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border-radius: var(--radius-small, 10px);
-    border: 1px solid var(--color-border, #3a4652); background: var(--color-surface-muted, #202a38); color: inherit; font: inherit; text-align: left; cursor: pointer; }
-  .vg-root .vg-fw-line:hover { border-color: var(--color-accent, #4092f6); }
-  .vg-fw-line b { font-weight: 600; font-size: 0.88rem; }
-  .vg-fw-line .vg-fw-v { margin-left: auto; font-size: 0.8rem; color: var(--color-text-secondary, #9aa7b3); white-space: nowrap; }
-  .vg-fw-line .vg-fw-v.vg-new { color: var(--color-accent, #4092f6); font-weight: 600; }
-  .vg-fw-line .vg-fw-v.vg-usb { color: #f5b83d; }
-  .vg-led { width: 9px; height: 9px; border-radius: 50%; flex: none; background: #7d8a96; }
-  .vg-led.vg-ok { background: #3fb950; } .vg-led.vg-new { background: var(--color-accent, #4092f6); }
-  .vg-led.vg-usb { background: #f5b83d; } .vg-led.vg-bad { background: #e5484d; }
-  .vg-led.vg-busy { background: var(--color-accent, #4092f6); animation: vg-blink 1s ease-in-out infinite; }
-  .vg-fw-open { margin-top: 10px; }
-
-  .vg-acc { position: absolute; inset: 0; z-index: 20; display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 460px;
-    background: var(--color-surface, #1a222e); border-radius: inherit; overflow: hidden; }
-  .vg-acc[hidden] { display: none; }
-  .vg-acc-side { display: flex; flex-direction: column; border-right: 1px solid var(--color-border, #3a4652); padding: 22px 14px 18px; min-height: 0; }
-  .vg-acc-kicker { padding: 0 8px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; color: var(--color-accent, #4092f6); }
-  .vg-acc-title { padding: 2px 8px 16px; font-size: 1.25rem; font-weight: 700; border-bottom: 1px solid var(--color-border, #3a4652); margin-bottom: 12px; }
-  .vg-acc-list { display: grid; gap: 6px; overflow-y: auto; min-height: 0; }
-  .vg-root .vg-acc-item { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-radius: 12px; border: 2px solid transparent;
-    background: none; color: inherit; font: inherit; font-size: 1rem; text-align: left; cursor: pointer; }
-  .vg-root .vg-acc-item:hover { background: var(--color-surface-muted, #202a38); }
-  .vg-root .vg-acc-item.vg-sel { background: var(--color-surface-muted, #202a38); border-color: var(--color-accent, #4092f6); font-weight: 700; }
-  .vg-root .vg-acc-item small { display: block; font-size: 0.76rem; font-weight: 400; color: var(--color-text-secondary, #9aa7b3); }
-  .vg-acc-empty { padding: 10px 14px; font-size: 0.85rem; color: var(--color-text-secondary, #9aa7b3); line-height: 1.45; }
-  .vg-acc-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--color-border, #3a4652); }
-  .vg-acc-foot .vg-btn { width: 100%; padding: 12px; font-size: 1rem; }
-  .vg-acc-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; }
-  .vg-acc-head { display: flex; align-items: flex-start; gap: 16px; padding: 22px 26px 18px; border-bottom: 1px solid var(--color-border, #3a4652); }
-  .vg-acc-head h2 { margin: 0 0 10px; font-size: 1.6rem; }
-  .vg-acc-head .vg-btn { margin-left: auto; padding: 12px 22px; font-size: 1rem; }
-  .vg-btn:disabled { opacity: 0.45; cursor: default; }
-  .vg-pills { display: flex; flex-wrap: wrap; gap: 8px; }
-  .vg-pill { padding: 4px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: var(--color-surface-muted, #202a38); border: 1px solid var(--color-border, #3a4652); }
-  .vg-pill.vg-ok { color: #3fb950; background: rgba(63, 185, 80, 0.12); border-color: rgba(63, 185, 80, 0.25); }
-  .vg-pill.vg-bad { color: #e5484d; background: rgba(229, 72, 77, 0.12); border-color: rgba(229, 72, 77, 0.25); }
-  .vg-pill.vg-usb { color: #f5b83d; background: rgba(245, 184, 61, 0.12); border-color: rgba(245, 184, 61, 0.25); }
-  .vg-pill.vg-new { color: var(--color-accent, #4092f6); background: rgba(64, 146, 246, 0.12); border-color: rgba(64, 146, 246, 0.3); }
-  .vg-acc-banner { margin: 18px 26px 0; padding: 12px 16px; border-radius: 12px; font-size: 0.9rem; line-height: 1.45;
-    background: rgba(245, 184, 61, 0.1); border: 1px solid rgba(245, 184, 61, 0.3); color: #f5b83d; }
-  .vg-acc-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; padding: 22px 26px 26px; }
-  .vg-card { border: 1px solid var(--color-border, #3a4652); border-radius: 16px; padding: 22px 26px; min-width: 0; background: var(--color-surface, #1a222e); }
-  .vg-card.vg-wide { grid-column: 1 / -1; }
-  .vg-card-k { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.1em; color: var(--color-text-secondary, #9aa7b3); text-transform: uppercase; }
-  .vg-card-big { margin-top: 6px; font-size: 2.1rem; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
-  .vg-card-big.vg-ok { color: #3fb950; } .vg-card-big.vg-bad { color: #e5484d; } .vg-card-big.vg-usb { color: #f5b83d; } .vg-card-big.vg-new { color: var(--color-accent, #4092f6); }
-  .vg-card-sub { margin-top: 4px; font-size: 1rem; color: var(--color-text-secondary, #9aa7b3); }
-  .vg-card h3 { margin: 0 0 12px; font-size: 1.3rem; }
-  .vg-card p { margin: 0 0 10px; font-size: 0.98rem; line-height: 1.5; color: var(--color-text-secondary, #9aa7b3); }
-  .vg-card p b { color: var(--color-text-primary, #e8edf2); }
-  .vg-card a { color: var(--color-accent, #4092f6); }
-  .vg-card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; font-size: 0.95rem; }
-  .vg-card dt { color: var(--color-text-secondary, #9aa7b3); } .vg-card dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-  .vg-prog { height: 12px; margin: 14px 0 8px; border-radius: 6px; background: var(--color-border, #3a4652); overflow: hidden; }
-  .vg-prog i { display: block; height: 100%; background: var(--color-accent, #4092f6); transition: width 0.4s; }
-  .vg-prog.vg-ok i { background: #3fb950; }
-  .vg-prog.vg-run i { width: 35% !important; animation: vg-slide 1.4s ease-in-out infinite; }
-  @keyframes vg-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
-  @media (max-width: 900px) {
-    .vg-acc { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-    .vg-acc-side { border-right: 0; border-bottom: 1px solid var(--color-border, #3a4652); padding: 14px 12px 10px; }
-    .vg-acc-title { border-bottom: 0; margin-bottom: 4px; padding-bottom: 6px; }
-    .vg-acc-list { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; }
-    .vg-root .vg-acc-item { padding: 9px 12px; font-size: 0.92rem; }
-    .vg-acc-foot { position: absolute; top: 12px; right: 12px; margin: 0; padding: 0; border: 0; }
-    .vg-acc-foot .vg-btn { width: auto; padding: 8px 16px; font-size: 0.9rem; }
-    .vg-acc-head { padding: 16px; flex-wrap: wrap; } .vg-acc-head h2 { font-size: 1.3rem; }
-    .vg-acc-head .vg-btn { margin-left: 0; }
-    .vg-acc-banner { margin: 14px 16px 0; }
-    .vg-acc-cards { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px; }
-    .vg-card { padding: 16px 18px; } .vg-card-big { font-size: 1.7rem; }
-  }
+  .vg-fw-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 9px 0; border-bottom: 1px solid var(--color-border, #3a4652); }
+  .vg-fw-row:last-child { border-bottom: 0; }
+  .vg-fw-name { font-weight: 600; font-size: 0.9rem; min-width: 0; }
+  .vg-fw-name small { display: block; font-weight: 400; font-size: 0.76rem; color: var(--color-text-secondary, #9aa7b3); }
+  .vg-fw-ver { font-size: 0.85rem; font-variant-numeric: tabular-nums; color: var(--color-text-secondary, #9aa7b3); margin-left: auto; text-align: right; }
+  .vg-fw-ver b { color: var(--color-text-primary, inherit); }
+  .vg-fw-row .vg-btn { padding: 6px 12px; }
+  .vg-fw-row .vg-btn:disabled { opacity: 0.45; cursor: default; }
+  .vg-fw-err { flex: 1 1 100%; font-size: 0.78rem; color: #e5484d; }
+  .vg-fw-ok { flex: 1 1 100%; font-size: 0.78rem; color: #3fb950; }
+  .vg-fw a { color: var(--color-accent, #1abc9c); }
   .vg-note { margin-top: 14px; font-size: 0.78rem; color: var(--color-text-secondary, #9aa7b3); line-height: 1.45; }
+  /* ---------- Devices: laid out like ncSender's own Accessories window ---------- */
+  .vg-pages { display: flex; gap: 3px; padding: 3px; border-radius: 10px; border: 1px solid var(--color-border, #3a4652); background: var(--color-surface, #18222b); }
+  .vg-root .vg-pages button { font: inherit; font-size: .88rem; font-weight: 600; border: 0; border-radius: 8px; padding: 7px 14px; cursor: pointer; background: transparent; color: var(--color-text-secondary, #9aa7b3); display: inline-flex; align-items: center; gap: 6px; }
+  .vg-root .vg-pages button[aria-selected="true"] { background: var(--color-surface-muted, #1c252e); color: var(--color-text-primary, #e8edf2); box-shadow: 0 1px 3px rgb(0 0 0 / .25); }
+  .vgd-pill { flex: none; min-width: 16px; height: 16px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; padding: 0 4px; background: color-mix(in srgb, var(--color-accent, #1abc9c) 20%, transparent); color: var(--color-accent, #1abc9c); }
+  .vgd-pill.busy { background: color-mix(in srgb, #9aa7b3 18%, transparent); color: var(--color-text-secondary, #9aa7b3); }
+  .vgd { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); overflow: hidden; }
+  .vgd[hidden] { display: none; }
+  .vgd-nav { display: flex; flex-direction: column; gap: 6px; padding: 16px 12px; border-right: 1px solid var(--color-border, #3a4652); overflow-y: auto; min-width: 0; }
+  .vg-root .vgd-nav button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; width: 100%; min-width: 0; background: transparent; border: 0; border-radius: 8px; color: var(--color-text-secondary, #9aa7b3); font: inherit; font-size: .9rem; text-align: left; cursor: pointer; }
+  .vg-root .vgd-nav button:hover { background: color-mix(in srgb, #fff 5%, transparent); color: var(--color-text-primary, #e8edf2); }
+  .vg-root .vgd-nav button[aria-selected="true"] { background: linear-gradient(90deg, color-mix(in srgb, var(--color-accent, #1abc9c) 16%, transparent), color-mix(in srgb, var(--color-accent, #1abc9c) 8%, transparent)); color: var(--color-text-primary, #e8edf2); }
+  .vgd-nav .vgd-name { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vgd-nav button[aria-selected="true"] .vgd-name { font-weight: 600; }
+  .vgd-nav .vgd-none { font-size: .82rem; color: var(--color-text-secondary, #9aa7b3); padding: 6px 10px; line-height: 1.45; }
+  .vgd-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #9aa7b3; opacity: .35; }
+  .vgd-dot.on { background: #2ecc71; opacity: 1; } .vgd-dot.bad { background: #e5484d; opacity: 1; }
+  .vgd-main { min-width: 0; overflow-y: auto; display: flex; flex-direction: column; }
+  .vgd-hero { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 18px 22px; border-bottom: 1px solid var(--color-border, #3a4652); }
+  .vgd-hero-text { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .vgd-hero h2 { margin: 0; font-size: 1.3rem; }
+  .vgd-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .vgd-chip { padding: 4px 10px; border-radius: 999px; font-size: .75rem; font-weight: 600; white-space: nowrap; background: color-mix(in srgb, #9aa7b3 16%, transparent); }
+  .vgd-chip.ok { background: rgba(40, 167, 69, .18); color: #3ecf8e; } .vgd-chip.warn { background: #e0a03022; color: #e0a030; } .vgd-chip.off { color: var(--color-text-secondary, #9aa7b3); }
+  .vg-root .vgd-hero .vg-btn { min-height: 44px; padding: 0 18px; }
+  .vg-root .vg-btn.vgd-idle { opacity: .5; background: var(--color-surface-muted, #1c252e); border-color: var(--color-border, #3a4652); color: inherit; cursor: default; }
+  .vgd-panel { display: flex; flex-direction: column; gap: 16px; padding: 18px 22px; }
+  .vgd-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
+  .vgd-tile { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; min-height: 104px; padding: 16px 20px; border: 1px solid var(--color-border, #3a4652); border-radius: 8px; }
+  .vgd-tile i { font-style: normal; font-size: .75rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--color-text-secondary, #9aa7b3); }
+  .vgd-tile b { font-size: 1.55rem; line-height: 1.15; }
+  .vgd-tile small { font-size: .9rem; color: var(--color-text-secondary, #9aa7b3); min-height: 1.2em; }
+  .vgd-tile i, .vgd-tile b, .vgd-tile small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vgd-tile.ok b { color: #3ecf8e; } .vgd-tile.off b { color: var(--color-text-secondary, #9aa7b3); } .vgd-tile.bad b { color: #e5484d; }
+  .vgd-tile small.accent { color: var(--color-accent, #1abc9c); font-weight: 600; }
+  .vgd-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .vgd-card { border: 1px solid var(--color-border, #3a4652); border-radius: 8px; padding: 14px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .vgd-card h3 { margin: 0; font-size: .95rem; }
+  .vgd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px 20px; }
+  .vgd-f { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .vgd-f i { font-style: normal; font-size: .72rem; font-weight: 600; letter-spacing: .02em; color: var(--color-text-secondary, #9aa7b3); text-transform: uppercase; }
+  .vgd-f span { font-size: .95rem; line-height: 1.3; overflow-wrap: break-word; }
+  .vgd-f span.mono { font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: .82rem; }
+  .vgd-note { margin: 0; font-size: .86rem; line-height: 1.45; color: var(--color-text-secondary, #9aa7b3); }
+  .vgd-note.warn { color: #e0a030; } .vgd-note.bad { color: #e5484d; } .vgd-note.good { color: #3fb950; font-weight: 600; }
+  .vgd-note a { color: var(--color-accent, #1abc9c); }
+  .vgd-confirm { border: 1px solid var(--color-border, #3a4652); border-left: 4px solid var(--color-accent, #1abc9c); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .vgd-confirm[hidden], .vgd-run[hidden], .vgd-empty[hidden] { display: none; }
+  .vgd-confirm b { font-size: 1.02rem; }
+  .vgd-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+  .vgd-run { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; padding: 18px; border: 1px solid var(--color-border, #3a4652); border-radius: 8px; }
+  .vgd-ring { position: relative; width: 132px; height: 132px; flex: none; }
+  .vgd-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .vgd-ring circle { fill: none; stroke-width: 9; }
+  .vgd-ring .trk { stroke: color-mix(in srgb, #9aa7b3 22%, transparent); }
+  .vgd-ring .arc { stroke: var(--color-accent, #1abc9c); stroke-linecap: round; stroke-dasharray: 364.4; transition: stroke-dashoffset .5s ease; }
+  .vgd-ring.done .arc { stroke: #2ecc71; } .vgd-ring.fail .arc { stroke: #e5484d; }
+  .vgd-ring.spin svg { animation: vgd-spin 1.1s linear infinite; }
+  .vgd-ring span { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .vgd-ring small { font-size: .75rem; font-weight: 500; color: var(--color-text-secondary, #9aa7b3); }
+  @keyframes vgd-spin { to { transform: rotate(270deg); } }
+  @media (prefers-reduced-motion: reduce) { .vgd-ring.spin svg { animation: none; } }
+  .vgd-steps { flex: 1 1 260px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .vgd-step { display: flex; gap: 12px; align-items: flex-start; color: var(--color-text-secondary, #9aa7b3); }
+  .vgd-step em { font-style: normal; width: 26px; height: 26px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 700; border: 2px solid var(--color-border, #3a4652); }
+  .vgd-step b { display: block; font-size: .95rem; } .vgd-step small { display: block; font-size: .82rem; }
+  .vgd-step.now { color: var(--color-text-primary, #e8edf2); } .vgd-step.now em { border-color: var(--color-accent, #1abc9c); color: var(--color-accent, #1abc9c); }
+  .vgd-step.done em { background: #2ecc71; border-color: #2ecc71; color: #fff; }
+  .vgd-empty { padding: 40px 22px; display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
+  .vgd-empty h2 { margin: 0; font-size: 1.2rem; }
+  @media (max-width: 900px), (orientation: portrait) { .vgd-cards { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 700px) {
+    .vgd { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .vgd-nav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--color-border, #3a4652); padding: 10px 12px; }
+    .vg-root .vgd-nav button { flex: 1 1 calc(50% - 6px); width: auto; }
+    .vgd-hero, .vgd-panel { padding-left: 14px; padding-right: 14px; }
+    .vgd-ring { width: 104px; height: 104px; }
+  }
+  @media (max-width: 480px) { .plugin-dialog-container .vg-head { flex-wrap: wrap; } }
 </style>
 
 <div class="vg-root" id="vg-root">
-  <div class="vg-head"><h3>Vacuum Gauge</h3><button class="vg-btn" id="vg-close" type="button">Close</button></div>
+  <div class="vg-head"><h3>Vacuum Gauge</h3>
+    <div class="vg-pages" id="vg-pages" role="tablist">
+      <button type="button" role="tab" data-page="gauge" aria-selected="true">Gauge</button>
+      <button type="button" role="tab" data-page="devices" aria-selected="false">Devices<span class="vgd-pill" id="vg-pages-pill" hidden></span></button>
+    </div>
+    <button class="vg-btn" id="vg-close" type="button">Close</button></div>
+  <div class="vgd" id="vgd" hidden>
+    <nav class="vgd-nav" id="vgd-nav" role="tablist" aria-label="Devices"></nav>
+    <div class="vgd-main">
+      <div class="vgd-empty" id="vgd-empty" hidden></div>
+      <div id="vgd-one">
+        <div class="vgd-hero">
+          <div class="vgd-hero-text"><h2 id="vgd-title"></h2><div class="vgd-chips" id="vgd-chips"></div></div>
+          <button class="vg-btn vg-primary" id="vgd-go" type="button">Update</button>
+        </div>
+        <div class="vgd-panel">
+          <div class="vgd-confirm" id="vgd-confirm" hidden>
+            <b id="vgd-confirm-title"></b>
+            <p class="vgd-note" id="vgd-confirm-text"></p>
+            <div class="vgd-actions">
+              <button class="vg-btn" id="vgd-cancel" type="button">Cancel</button>
+              <button class="vg-btn vg-primary" id="vgd-yes" type="button">Update now</button>
+            </div>
+          </div>
+          <div class="vgd-run" id="vgd-run" hidden></div>
+          <div class="vgd-tiles" id="vgd-tiles"></div>
+          <div class="vgd-cards">
+            <section class="vgd-card"><h3>Firmware</h3><div class="vgd-grid" id="vgd-fw-grid"></div><p class="vgd-note" id="vgd-fw-note"></p></section>
+            <section class="vgd-card"><h3>Device</h3><div class="vgd-grid" id="vgd-dev-grid"></div><p class="vgd-note" id="vgd-dev-note"></p></section>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
   <div class="vg-grid">
     <div class="vg-dial">
       <svg viewBox="0 0 240 216" role="img" aria-label="Vacuum gauge dial">
@@ -410,25 +458,8 @@
       </div>
       <div class="vg-note" id="vg-panel-note" style="display:none">A pinned mini gauge stays on every screen, also after a restart and on remote screens, until you unpin it. Drag it to move it.</div>
       <div class="vg-note" id="vg-note"></div>
-
-      <div class="vg-fw" id="vg-fw">
-        <hr class="vg-sep">
-        <h4>Firmware updates</h4>
-        <div class="vg-fw-sum" id="vg-fw-list"><div class="vg-note">Looking for the gauge and the shop screens...</div></div>
-        <button class="vg-btn vg-fw-open" id="vg-fw-open" type="button">Open firmware updates</button>
-        <div class="vg-note" id="vg-fw-note"></div>
-      </div>
+      <div class="vg-note">Firmware updates for the gauge and the shop screens are under <b>Devices</b> at the top.</div>
     </div>
-  </div>
-
-  <div class="vg-acc" id="vg-acc" hidden role="dialog" aria-label="Firmware updates">
-    <div class="vg-acc-side">
-      <div class="vg-acc-kicker">VACUUM GAUGE</div>
-      <div class="vg-acc-title">Firmware</div>
-      <div class="vg-acc-list" id="vg-acc-list"></div>
-      <div class="vg-acc-foot"><button class="vg-btn vg-primary" id="vg-acc-close" type="button">Close</button></div>
-    </div>
-    <div class="vg-acc-main" id="vg-acc-main"></div>
   </div>
 </div>
 
@@ -1165,8 +1196,9 @@
     $('vg-pin').textContent = 'Unpin mini gauge';
   });
 
-  // ---------- firmware updates over WiFi ----------
+  // ---------- Devices: the gauge and the shop screens, laid out like ncSender's Accessories ----------
   var fw = { busy: false, last: null };
+  var page = 'gauge', pick = 'gauge', confirming = null, asked = {};
   function fwEsc(t) { return String(t === null || t === undefined ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function fwAsk(body) {
     body.port = serverPort();
@@ -1174,182 +1206,169 @@
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }).then(function (res) { return res.ok ? res.json() : null; }).catch(function () { return null; });
   }
-  var FW_STATES = {
-    downloading: 'Downloading...', sending: 'Sending - keep it switched on', restarting: 'Restarting...',
-    offline: 'Not answering', unknown: "Can't check for a newer version"
-  };
-  // What each state looks like: the dot, the pill and the line in the summary.
-  function fwLook(d) {
-    switch (d.state) {
-      case 'available': return { cls: 'vg-new', pill: 'Update available', line: d.fw + ' → ' + d.latest };
-      case 'current': return { cls: 'vg-ok', pill: 'Up to date', line: d.fw + ' · up to date' };
-      case 'usb': return { cls: 'vg-usb', pill: 'Needs one USB flash', line: (d.fw ? d.fw + ' · ' : '') + 'needs one USB flash' };
-      case 'downloading': case 'sending': case 'restarting':
-        return { cls: 'vg-busy', pill: 'Updating', line: FW_STATES[d.state] + (d.pct > 0 && d.state === 'sending' ? ' ' + d.pct + '%' : '') };
-      case 'offline': return { cls: 'vg-bad', pill: 'Not answering', line: 'not answering' };
-      default: return { cls: '', pill: "Can't check", line: (d.fw ? d.fw + ' · ' : '') + "can't check for a newer version" };
-    }
+  var STEP = { downloading: 0, sending: 1, restarting: 2 };
+  function busyOf(d) { return d.state === 'downloading' || d.state === 'sending' || d.state === 'restarting'; }
+  function field(label, value, mono) {
+    return '<div class="vgd-f"><i>' + fwEsc(label) + '</i><span' + (mono ? ' class="mono"' : '') + '>' + (value === null || value === undefined || value === '' ? '—' : fwEsc(value)) + '</span></div>';
   }
-  // The web flasher's address, only ever an https page.
-  function fwFlasher(r) {
-    var u = r && typeof r.flasher === 'string' ? r.flasher : '';
-    return /^https:\/\/[^\s"'<>]+$/.test(u) ? u : 'https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/';
+  function tile(label, value, sub, kind, subKind) {
+    return '<div class="vgd-tile' + (kind ? ' ' + kind : '') + '"><i>' + fwEsc(label) + '</i><b>' + fwEsc(value) + '</b><small' + (subKind ? ' class="' + subKind + '"' : '') + '>' + fwEsc(sub || '') + '</small></div>';
   }
-  function fwNotes(r) {
-    var notes = fw.startErr ? [fw.startErr + '.'] : [];
-    if (!r.canSend) notes.push("This ncSender version can't send firmware. Use the web flasher.");
-    else if (r.blocked) notes.push(r.blocked + '. Updates wait until the job has finished.');
-    if (r.listError) notes.push(r.listError + ' (needs internet on the ncSender computer).');
-    else if (r.checking) notes.push('Checking for new versions...');
-    return notes;
+  function dur(sec) {
+    if (typeof sec !== 'number' || !isFinite(sec)) return null;
+    if (sec < 120) return Math.round(sec) + ' s';
+    if (sec < 7200) return Math.round(sec / 60) + ' min';
+    if (sec < 172800) return Math.round(sec / 3600) + ' h';
+    return Math.round(sec / 86400) + ' days';
   }
+  function signal(rssi) {
+    if (typeof rssi !== 'number') return null;
+    return rssi + ' dBm · ' + (rssi >= -60 ? 'strong' : rssi >= -70 ? 'good' : rssi >= -80 ? 'weak' : 'very weak');
+  }
+  function showPage(next) {
+    page = next;
+    Array.prototype.forEach.call($('vg-pages').querySelectorAll('button'), function (b) { b.setAttribute('aria-selected', b.getAttribute('data-page') === page ? 'true' : 'false'); });
+    $('vgd').hidden = page !== 'devices';
+    root.querySelector('.vg-grid').style.display = page === 'devices' ? 'none' : '';
+    confirming = null;
+    if (page === 'devices') { fwRender(fw.last); fwPoll(); }
+  }
+
   function fwRender(r) {
-    var list = $('vg-fw-list'), note = $('vg-fw-note');
-    if (!list) return;
+    if (r !== undefined) fw.last = r;
+    r = fw.last;
+    var devs = r && r.devices ? r.devices : [];
+    var busyAny = devs.some(busyOf);
+    var pill = $('vg-pages-pill');
+    pill.hidden = !busyAny && !devs.some(function (d) { return d.state === 'available'; });
+    pill.className = 'vgd-pill' + (busyAny ? ' busy' : '');
+    pill.textContent = busyAny ? '…' : '↑';
+    if (page !== 'devices') return;
+    var empty = $('vgd-empty'), one = $('vgd-one');
+    // The list: the gauge always, then every shop screen it knows.
+    var g = r && r.gauge ? r.gauge : null;
+    if (!devs.some(function (d) { return d.id === 'gauge'; })) devs = [{ id: 'gauge', kind: 'gauge', name: 'Gauge', ip: g && g.ip, fw: null, state: 'offline', missing: true }].concat(devs);
+    if (!devs.some(function (d) { return d.id === pick; })) pick = 'gauge';
+    $('vgd-nav').innerHTML = devs.map(function (d) {
+      var dot = d.missing || d.state === 'offline' ? ' bad' : ' on';
+      var badge = busyOf(d) ? '<span class="vgd-pill busy">…</span>' : d.state === 'available' ? '<span class="vgd-pill">↑</span>' : '';
+      return '<button type="button" role="tab" data-id="' + fwEsc(d.id) + '" aria-selected="' + (d.id === pick ? 'true' : 'false') + '"><span class="vgd-dot' + dot + '"></span><span class="vgd-name">' + fwEsc(d.name) + '</span>' + badge + '</button>';
+    }).join('') + (devs.length < 2 ? '<div class="vgd-none">Shop screens show up here while they are switched on.</div>' : '');
     if (!r || !r.devices) {
-      list.innerHTML = '<div class="vg-note">Firmware updates need the plugin running in ncSender.</div>';
-      note.textContent = '';
-      fw.last = null;
-      fwPanel();
+      empty.hidden = false; one.hidden = true;
+      empty.innerHTML = '<h2>The plugin isn\'t answering</h2><p class="vgd-note">The Devices page needs the Vacuum Gauge plugin running in ncSender 2.0.225 or newer. Check that it is switched on in Settings &rarr; Plugins.</p>';
       return;
     }
-    fw.last = r;
-    var html = '';
-    r.devices.forEach(function (d) {
-      var look = fwLook(d);
-      html += '<button class="vg-fw-line" type="button" data-sel="' + fwEsc(d.id) + '"><span class="vg-led ' + look.cls + '"></span><b>' + fwEsc(d.name) +
-        '</b><span class="vg-fw-v ' + (look.cls === 'vg-new' || look.cls === 'vg-usb' ? look.cls : '') + '">' + fwEsc(look.line) + '</span></button>';
-    });
-    list.innerHTML = html || '<div class="vg-note">No gauge answering yet.</div>';
-    var notes = fwNotes(r);
-    if (r.devices.length && !r.devices.some(function (d) { return d.id !== 'gauge'; })) notes.push('Shop screens show up here while they are switched on.');
-    note.textContent = notes.join(' ');
-    fwPanel();
-  }
+    empty.hidden = true; one.hidden = false;
+    var d = devs.filter(function (x) { return x.id === pick; })[0];
+    var isGauge = d.id === 'gauge';
+    var online = !d.missing && d.state !== 'offline';
+    $('vgd-title').textContent = d.name;
+    var conn = online ? ['Connected', 'ok'] : ['Offline', 'warn'];
+    var chips = '<span class="vgd-chip ' + conn[1] + '">' + conn[0] + '</span>';
+    if (d.chip) chips += '<span class="vgd-chip">' + fwEsc(d.chip) + '</span>';
+    if (d.fw) chips += '<span class="vgd-chip">Firmware ' + fwEsc(d.fw) + '</span>';
+    $('vgd-chips').innerHTML = chips;
 
-  // ---- the panel ----
-  function fwOpen(id) {
-    if (id) fw.sel = id;
-    $('vg-acc').hidden = false;
-    fwPanel();
-    fwPoll();
-  }
-  function fwClose() { $('vg-acc').hidden = true; }
-  function fwPanel() {
-    if ($('vg-acc').hidden) return;
-    var r = fw.last, devs = r && r.devices ? r.devices : [];
-    var sel = devs.filter(function (d) { return d.id === fw.sel; })[0] || devs[0] || null;
-    if (sel) fw.sel = sel.id;
-    var side = '';
-    devs.forEach(function (d) {
-      side += '<button class="vg-acc-item' + (d === sel ? ' vg-sel' : '') + '" type="button" data-sel="' + fwEsc(d.id) + '"><span class="vg-led ' + fwLook(d).cls + '"></span><span>' +
-        fwEsc(d.name) + '<small>' + fwEsc(d.ip || '') + '</small></span></button>';
-    });
-    if (r && r.devices && !devs.some(function (d) { return d.id !== 'gauge'; })) side += '<div class="vg-acc-empty">Shop screens show up here while they are switched on.</div>';
-    if (!r) side = '<div class="vg-acc-empty">Firmware updates need the plugin running in ncSender.</div>';
-    else if (!devs.length) side = '<div class="vg-acc-empty">No gauge answering yet.</div>';
-    setHtml('vg-acc-list', side);
-
-    var main = '';
-    if (sel) {
-      var look = fwLook(sel), busyAny = devs.some(function (d) { return d.state === 'downloading' || d.state === 'sending' || d.state === 'restarting'; });
-      var busy = sel.state === 'downloading' || sel.state === 'sending' || sel.state === 'restarting';
-      var online = sel.state !== 'offline';
-      var canUpdate = sel.state === 'available' && !busyAny && !r.blocked && r.canSend;
-      main += '<div class="vg-acc-head"><div><h2>' + fwEsc(sel.name) + '</h2><div class="vg-pills">' +
-        '<span class="vg-pill ' + (online ? 'vg-ok' : 'vg-bad') + '">' + (busy && sel.state === 'restarting' ? 'Restarting' : online ? 'Connected' : 'Not answering') + '</span>' +
-        '<span class="vg-pill">WiFi</span>' +
-        (look.cls === 'vg-new' || look.cls === 'vg-usb' ? '<span class="vg-pill ' + look.cls + '">' + fwEsc(look.pill) + '</span>' : '') +
-        '</div></div>' +
-        (sel.state === 'available' || busy ? '<button class="vg-btn vg-primary" type="button" data-fw="' + fwEsc(sel.id) + '"' + (canUpdate ? '' : ' disabled') + '>' +
-          (busy ? 'Updating...' : 'Update to ' + fwEsc(sel.latest)) + '</button>' : '') + '</div>';
-      var notes = fwNotes(r);
-      if (notes.length) main += '<div class="vg-acc-banner">' + fwEsc(notes.join(' ')) + '</div>';
-      main += '<div class="vg-acc-cards">';
-      main += '<div class="vg-card"><div class="vg-card-k">Connection</div><div class="vg-card-big ' + (online ? 'vg-ok' : 'vg-bad') + '">' +
-        (sel.state === 'restarting' ? 'Restarting' : online ? 'Connected' : 'Not answering') + '</div><div class="vg-card-sub">WiFi' + (sel.ip ? ' · ' + fwEsc(sel.ip) : '') + '</div></div>';
-      main += '<div class="vg-card"><div class="vg-card-k">Firmware</div><div class="vg-card-big">' + (sel.fw ? 'v' + fwEsc(sel.fw) : '–') + '</div><div class="vg-card-sub">' +
-        (sel.state === 'usb' ? (sel.fw ? 'No WiFi updates in this version' : 'Old firmware: it does not report its version')
-          : sel.latest ? 'Latest v' + fwEsc(sel.latest) : r.listError ? "Can't check for a newer version" : 'Checking for new versions...') + '</div></div>';
-      // The update card: what to do, how it is going, or how it ended.
-      var up = '';
-      if (busy) {
-        // ncSender reports no progress while it downloads or sends: then the bar just moves.
-        var known = sel.state === 'sending' && sel.pct > 0;
-        var bar = sel.state === 'restarting' ? ' vg-ok' : known ? '' : ' vg-run';
-        up = '<h3>' + fwEsc(FW_STATES[sel.state]) + '</h3><div class="vg-prog' + bar + '"><i style="width:' + (sel.state === 'restarting' ? 100 : known ? sel.pct : 35) + '%"></i></div>' +
-          '<p>' + (known ? sel.pct + '% sent. ' : '') + 'Keep it switched on. ' + (sel.id === 'gauge' ? 'The vacuum reading is back in about a minute.' : 'The screen comes back by itself.') + '</p>';
-      } else if (sel.error) {
-        up = '<h3>The update did not finish</h3><p>' + fwEsc(/[.!?]$/.test(sel.error) ? sel.error : sel.error + '.') + '</p><p>The old firmware keeps running. Try again, or use the <a href="' + fwEsc(fwFlasher(r)) + '" target="_blank" rel="noopener">web flasher</a>.</p>';
-      } else if (sel.done === true) {
-        up = '<h3>Updated</h3><p>Now running <b>v' + fwEsc(sel.fw) + '</b>. Its WiFi and settings stayed.</p>';
-      } else if (sel.state === 'usb') {
-        up = '<h3>Needs one USB flash</h3><p>This firmware cannot update over WiFi yet. Flash it once with the <a href="' + fwEsc(fwFlasher(r)) + '" target="_blank" rel="noopener">web flasher</a> (USB cable, Chrome or Edge). After that it updates from here.</p>';
-      } else if (sel.state === 'available') {
-        up = '<h3>Version ' + fwEsc(sel.latest) + ' is ready</h3><p>ncSender downloads it and sends it to the ' + (sel.id === 'gauge' ? 'gauge' : 'screen') + ' over WiFi. ' +
-          (sel.id === 'gauge' ? 'The vacuum reading is gone for about a minute while it restarts.' : 'The screen restarts.') + ' Its WiFi and settings stay.</p>' +
-          (r.blocked ? '<p><b>' + fwEsc(r.blocked) + '.</b> Updates wait until the job has finished.</p>' : '');
-      } else if (sel.state === 'current') {
-        up = '<h3>Up to date</h3><p>Nothing to do. New versions show up here by themselves.</p>';
-      } else if (sel.state === 'offline') {
-        up = '<h3>Not answering</h3><p>Check that it is switched on and on the WiFi.</p>';
-      } else {
-        up = "<h3>Can't check for a newer version</h3><p>The ncSender computer needs internet to read the list of versions.</p>";
-      }
-      main += '<div class="vg-card vg-wide"><div class="vg-card-k">Update</div><div style="margin-top:10px">' + up + '</div></div>';
-      main += '<div class="vg-card vg-wide"><div class="vg-card-k">Device</div><dl style="margin-top:12px">' +
-        '<dt>Name</dt><dd>' + fwEsc(sel.name) + '</dd>' +
-        '<dt>Address</dt><dd>' + fwEsc(sel.ip || '–') + '</dd>' +
-        '<dt>Chip</dt><dd>' + fwEsc(sel.chip || '–') + '</dd>' +
-        '<dt>Updates</dt><dd>' + (sel.state === 'usb' ? 'USB only, until the first flash' : 'Over WiFi, checked before it is used') + '</dd></dl></div>';
-      main += '</div>';
-    } else {
-      main = '<div class="vg-acc-head"><div><h2>Firmware</h2></div></div><div class="vg-acc-cards"><div class="vg-card vg-wide"><p>' +
-        (r ? 'No gauge answering yet. Check the gauge address in the settings.' : 'Firmware updates need the plugin running in ncSender.') + '</p></div></div>';
+    var why = !r.canSend ? "This ncSender version can't send firmware. Use the web flasher." : r.blocked ? r.blocked + '.' : busyAny && !busyOf(d) ? 'Another update is running.' : null;
+    var can = d.state === 'available' && !why;
+    var go = $('vgd-go');
+    go.textContent = busyOf(d) ? 'Updating…' : d.state === 'available' ? 'Update to v' + d.latest : d.state === 'current' ? 'Up to date' : 'Update';
+    go.disabled = !can;
+    go.className = 'vg-btn vg-primary' + (can ? '' : ' vgd-idle');
+    go.title = d.state === 'available' && why ? why : '';
+    if (confirming && (confirming !== d.id || !can)) confirming = null;
+    $('vgd-confirm').hidden = confirming !== d.id;
+    if (confirming === d.id) {
+      $('vgd-confirm-title').textContent = 'Update the ' + (isGauge ? 'gauge' : d.name) + ' to ' + d.latest + '?';
+      $('vgd-confirm-text').textContent = 'ncSender downloads the firmware and sends it to ' + (isGauge ? 'the gauge' : 'the screen') + ' over WiFi, then it restarts. That takes about a minute. ' +
+        (isGauge ? 'The vacuum reading is gone while it restarts: do not start a job until it is back. ' : '') + 'Its WiFi and settings stay. Keep it switched on.';
     }
-    setHtml('vg-acc-main', main);
+    renderRun(d);
+
+    var tiles = tile('Connection', conn[0], d.ip || (g && g.address) || '', online ? 'ok' : 'bad');
+    tiles += tile('Firmware', d.fw ? 'v' + d.fw : '—', busyOf(d) ? 'Updating to v' + (d.latest || '') : d.state === 'available' ? 'Latest v' + d.latest : d.state === 'current' ? 'Up to date' : d.state === 'usb' ? 'Needs one USB flash' : (d.state === 'unknown' ? 'Latest version unknown' : ''), '', d.state === 'available' ? 'accent' : '');
+    if (isGauge) {
+      var v = g && typeof g.inHg === 'number' ? (Math.round(g.inHg * 10) / 10) + ' inHg' : '—';
+      tiles += tile('Vacuum', v, g && typeof g.rssi === 'number' ? 'WiFi ' + signal(g.rssi) : '', g && g.ok ? '' : 'off');
+    } else {
+      tiles += tile('Screen', d.kind === 'ws5b' ? '5 inch' : d.kind === 'cores3' ? 'CoreS3 Lite' : '—', 'Shows the gauge in the shop', '');
+    }
+    $('vgd-tiles').innerHTML = tiles;
+
+    $('vgd-fw-grid').innerHTML = field('Installed', d.fw ? 'v' + d.fw : '') + field('Latest', d.latest ? 'v' + d.latest : '');
+    var note = '', kind = '';
+    if (busyOf(d)) note = 'Updating. Keep it switched on.';
+    else if (d.error) { note = d.error + '.'; kind = 'bad'; }
+    else if (d.done === true && asked[d.id]) { note = 'Updated to ' + d.fw + '.'; kind = 'good'; }
+    else if (!online) note = isGauge ? 'Switch the gauge on to see its firmware.' : 'Switch the screen on to see its firmware.';
+    else if (d.state === 'usb') { note = 'This one was flashed before WiFi updates existed. Flash it once with the <a href="' + fwEsc(r.flasher) + '" target="_blank" rel="noopener">web flasher</a>; after that it updates from here.'; }
+    else if (r.listError) { note = r.listError + ' (needs the internet on the ncSender computer).'; kind = 'warn'; }
+    else if (r.checking) note = 'Checking for new versions…';
+    else if (d.state === 'available' && why) { note = why; kind = 'warn'; }
+    else if (d.state === 'available') note = 'Version ' + d.latest + ' is ready.';
+    else if (d.state === 'current') note = 'Up to date.';
+    $('vgd-fw-note').className = 'vgd-note' + (kind ? ' ' + kind : '');
+    $('vgd-fw-note').innerHTML = d.state === 'usb' && !busyOf(d) && !d.error ? note : fwEsc(note);
+
+    var grid = field('Address', d.ip || (isGauge && g ? g.address : ''), true) + field('Chip', d.chip) + field('Kind', d.name);
+    if (isGauge && g) grid += field('WiFi signal', signal(g.rssi)) + field('Running for', dur(g.uptimeSec)) + field('Restarts seen', String(g.restarts || 0)) + field('Dropouts', String(g.dropouts || 0));
+    $('vgd-dev-grid').innerHTML = grid;
+    $('vgd-dev-note').textContent = isGauge && g && !g.ok ? (g.error || '') : '';
   }
-  // Redraw only what changed, so a click is never lost to a redraw.
-  function setHtml(id, html) {
-    var el = $(id);
-    if (el.getAttribute('data-html') === html) return;
-    el.innerHTML = html;
-    el.setAttribute('data-html', html);
+
+  /** While a device updates, and right after: a ring with the progress, and the steps. */
+  function renderRun(d) {
+    var el = $('vgd-run');
+    var busy = busyOf(d), done = d.done === true && asked[d.id], fail = d.done === false && asked[d.id];
+    if (!busy && !done && !fail) { el.hidden = true; return; }
+    el.hidden = false;
+    var at = busy ? STEP[d.state] : 3;
+    var pct = d.state === 'sending' && typeof d.pct === 'number' && d.pct > 0 ? d.pct : null;
+    var share = busy ? (pct !== null ? pct / 100 : 0.25) : 1;
+    var steps = [
+      { t: 'Downloading', n: 'ncSender fetches the firmware from GitHub.' },
+      { t: 'Sending', n: 'Over WiFi. Keep it switched on.' },
+      { t: 'Restarting', n: fail ? 'It did not come back as expected.' : done ? 'Back with version ' + d.fw + '.' : 'It is offline for a moment.' }
+    ];
+    var list = fail
+      ? '<div class="vgd-step now"><em>!</em><span><b>The update did not finish</b><small>' + fwEsc((d.error || 'Unknown error') + '. The ' + (d.id === 'gauge' ? 'gauge' : 'screen') + ' keeps its old version: try again, or use the web flasher.') + '</small></span></div>'
+      : steps.map(function (x, i) { var st = i < at ? 'done' : i === at ? 'now' : ''; return '<div class="vgd-step ' + st + '"><em>' + (st === 'done' ? '✓' : i + 1) + '</em><span><b>' + fwEsc(x.t) + '</b><small>' + fwEsc(x.n) + '</small></span></div>'; }).join('');
+    el.innerHTML = '<div class="vgd-ring' + (busy ? (pct === null ? ' spin' : '') : fail ? ' fail' : ' done') + '"><svg viewBox="0 0 132 132" aria-hidden="true"><circle class="trk" cx="66" cy="66" r="58"/><circle class="arc" cx="66" cy="66" r="58" style="stroke-dashoffset:' + (364.4 * (1 - share)).toFixed(1) + '"/></svg>' +
+      '<span>' + (busy ? (pct !== null ? pct + '%' : '…') : fail ? '!' : '✓') + '<small>' + (busy ? 'about a minute' : fail ? 'Failed' : 'Done') + '</small></span></div><div class="vgd-steps">' + list + '</div>';
   }
+
   function fwPoll() {
     if (!document.body.contains(root)) { clearInterval(fwTimer); return; }
-    if (fw.busy || svc.direct) return;
+    if (fw.busy || svc.direct) { if (svc.direct && page === 'devices') fwRender(null); return; }
     fw.busy = true;
     fwAsk({ action: 'updates' }).then(function (r) { fw.busy = false; if (document.body.contains(root)) fwRender(r); });
   }
-  var fwTimer = setInterval(function () { if (!$('vg-acc').hidden || !fw.tick) fwPoll(); fw.tick = (fw.tick + 1) % 2; }, 1500);
-  fw.tick = 0;
+  var fwTimer = setInterval(function () { if (page === 'devices' || Date.now() - (fw.at || 0) > 15000) { fw.at = Date.now(); fwPoll(); } }, 2000);
   setTimeout(fwPoll, 400);
-  $('vg-fw-open').addEventListener('click', function () { fwOpen(null); });
-  $('vg-acc-close').addEventListener('click', fwClose);
-  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !$('vg-acc').hidden && document.body.contains(root)) fwClose(); });
-  function fwSelect(ev) {
-    var s = ev.target && ev.target.closest ? ev.target.closest('[data-sel]') : null;
-    if (!s) return false;
-    fw.sel = s.getAttribute('data-sel');
-    if ($('vg-acc').hidden) fwOpen(fw.sel); else fwPanel();
-    return true;
-  }
-  $('vg-fw-list').addEventListener('click', fwSelect);
-  $('vg-acc-list').addEventListener('click', fwSelect);
-  $('vg-acc-main').addEventListener('click', function (ev) {
-    var b = ev.target && ev.target.closest ? ev.target.closest('button[data-fw]') : null;
-    if (!b || b.disabled) return;
-    var id = b.getAttribute('data-fw');
-    var d = (fw.last && fw.last.devices || []).filter(function (x) { return x.id === id; })[0];
-    if (!d) return;
-    var what = d.id === 'gauge' ? 'The vacuum reading is gone for about a minute while it restarts.' : 'The screen restarts.';
-    if (!window.confirm('Update the ' + (d.id === 'gauge' ? 'gauge' : d.name) + ' from ' + d.fw + ' to ' + d.latest + '?\n\n' + what + ' Its WiFi and settings stay.')) return;
-    b.disabled = true;
+  $('vg-pages').addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('button[data-page]') : null;
+    if (b && b.getAttribute('data-page') !== page) showPage(b.getAttribute('data-page'));
+  });
+  $('vgd-nav').addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('button[data-id]') : null;
+    if (!b) return;
+    pick = b.getAttribute('data-id'); confirming = null; fwRender();
+  });
+  $('vgd-go').addEventListener('click', function () {
+    var d = (fw.last && fw.last.devices || []).filter(function (x) { return x.id === pick; })[0];
+    if (d && d.state === 'available' && !$('vgd-go').disabled) { confirming = d.id; fwRender(); }
+  });
+  $('vgd-cancel').addEventListener('click', function () { confirming = null; fwRender(); });
+  $('vgd-yes').addEventListener('click', function () {
+    if (confirming !== pick) return;
+    var id = confirming;
+    confirming = null; asked[id] = true;
+    $('vgd-yes').disabled = true;
     fwAsk({ action: 'update', id: id }).then(function (r) {
+      $('vgd-yes').disabled = false;
       if (r) fwRender(r);
-      fw.startErr = r && r.started && !r.started.ok ? r.started.error : null;
-      if (fw.startErr) { $('vg-fw-note').textContent = fw.startErr; fwPanel(); }
+      if (r && r.started && !r.started.ok) { $('vgd-fw-note').className = 'vgd-note bad'; $('vgd-fw-note').textContent = r.started.error + '.'; }
     });
   });
 
