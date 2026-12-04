@@ -285,6 +285,18 @@
     .vg-sum { order: 2; max-width: none; flex: 1 1 100%; }
     .vg-pages { order: 3; flex: 1 1 100%; } .vg-root .vg-pages button { flex: 1; justify-content: center; }
   }
+
+  /* Update this plugin from its own window, with ncSender's own plugin update (the same as Settings > Plugins). */
+  .vgu-upd { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 18px; border-bottom: 1px solid var(--color-border, #3a4652); background: color-mix(in srgb, var(--color-accent, #1abc9c) 10%, transparent); }
+  .vgu-upd[hidden], .vgu-upd [hidden] { display: none !important; }
+  .vgu-upd-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .vgu-upd-icon { flex: none; width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--color-accent, #1abc9c); color: #fff; font-weight: 800; font-size: 14px; }
+  .vgu-upd-text { flex: 1 1 14em; min-width: 0; font-size: .92em; line-height: 1.4; }
+  .vgu-upd-text b { font-weight: 700; }
+  .vgu-upd-text.bad { color: #ff7b72; } .vgu-upd-text.good { color: #3fb950; }
+  .vgu-upd-list { margin: 0; padding: 8px 12px 8px 30px; border-radius: 8px; background: var(--color-surface-muted, #1c252e); font-size: .86em; line-height: 1.5; max-height: 30vh; overflow-y: auto; }
+  .vgu-upd-list h5 { margin: 6px 0 2px -18px; font-size: .78em; letter-spacing: .07em; text-transform: uppercase; color: var(--color-text-secondary, #9aa7b3); }
+  .vgu-upd-list h5:first-child { margin-top: 0; }
 </style>
 
 <div class="vg-root" id="vg-root">
@@ -295,6 +307,15 @@
       <button type="button" role="tab" data-page="devices" aria-selected="false">Devices<span class="vgd-pill" id="vg-pages-pill" hidden></span></button>
     </div>
     <button class="vg-btn vg-primary vg-close" id="vg-close" type="button">Close</button></div>
+  <div class="vgu-upd" id="vgu-upd" role="status" hidden>
+    <div class="vgu-upd-row">
+      <span class="vgu-upd-icon" aria-hidden="true">&uarr;</span>
+      <span class="vgu-upd-text" id="vgu-upd-text"></span>
+      <button class="vg-btn" id="vgu-upd-notes" type="button">What's new</button>
+      <button class="vg-btn vg-primary" id="vgu-upd-go" type="button">Update now</button>
+    </div>
+    <ul class="vgu-upd-list" id="vgu-upd-list" hidden></ul>
+  </div>
   <div class="vgd" id="vgd" hidden>
     <nav class="vgd-nav" id="vgd-nav" role="tablist" aria-label="Devices"></nav>
     <div class="vgd-main">
@@ -1509,5 +1530,75 @@
       }).then(function (res) { return res.json(); }).then(function (r) { done(r && r.ok); }).catch(function () { done(false); });
     }
   });
+  // ---- Update this plugin from its own window ---------------------------------------------
+  // Asks ncSender (GET /api/plugins/<id>/check-update) whether GitHub has a newer version, when the window
+  // opens and every 30 minutes, and installs it with ncSender's own update (POST /api/plugins/<id>/update),
+  // the same as Settings > Plugins: settings are kept. Not while a job is running or paused.
+  (function () {
+    var UPD_EVERY_MS = 30 * 60 * 1000;
+    var u = { info: null, state: 'idle', error: '', notes: false };
+    var el = function (id) { return root.querySelector('#' + id); };
+    var updBase = function () { return (apiBase()) + '/api/plugins/' + encodeURIComponent(PLUGIN_ID); };
+    var updEsc = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    // ncSender's own release-notes format: "### Section" and "- **Topic**: text." lines.
+    function notesHtml(md) {
+      return String(md || '').split(/\r?\n/).map(function (line) {
+        var h = /^#{3,}\s*(.+)$/.exec(line), li = /^\s*[-*]\s+(.+)$/.exec(line);
+        if (h) return '<h5>' + updEsc(h[1]) + '</h5>';
+        if (li) return '<li>' + updEsc(li[1]).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') + '</li>';
+        return '';
+      }).join('');
+    }
+    function jobBusy() {
+      return fetch((apiBase()) + '/api/server-state', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (s) { var j = s && s.jobLoaded; if (!s) return null; return !!(j && (j.status === 'running' || j.status === 'paused')); }, function () { return null; });
+    }
+    function render() {
+      var box = el('vgu-upd'), i = u.info;
+      if (!box) return;
+      box.hidden = !(i && i.hasUpdate) && u.state !== 'done';
+      if (box.hidden) return;
+      var text = el('vgu-upd-text'), go = el('vgu-upd-go');
+      text.className = 'vgu-upd-text' + (u.state === 'error' ? ' bad' : u.state === 'done' ? ' good' : '');
+      if (u.state === 'done') text.innerHTML = 'Updated to <b>' + updEsc(i.latestVersion) + '</b>. Close this window and open it again to use the new version.';
+      else if (u.state === 'busy') text.innerHTML = 'Updating to <b>' + updEsc(i.latestVersion) + '</b>…';
+      else if (u.state === 'error') text.textContent = u.error;
+      else text.innerHTML = 'Version <b>' + updEsc(i.latestVersion) + '</b> of this plugin is ready. You have ' + updEsc(i.currentVersion) + '. Your settings are kept.';
+      go.textContent = u.state === 'done' ? 'Close' : u.state === 'busy' ? 'Updating…' : u.state === 'error' ? 'Try again' : 'Update now';
+      go.disabled = u.state === 'busy';
+      el('vgu-upd-notes').hidden = !i.releaseNotes || u.state === 'done';
+      el('vgu-upd-notes').textContent = u.notes ? 'Hide' : "What's new";
+      var list = el('vgu-upd-list');
+      list.hidden = !u.notes || u.state === 'done';
+      if (u.notes) list.innerHTML = notesHtml(i.releaseNotes);
+    }
+    function check() {
+      if (!document.body.contains(root) || u.state === 'busy' || u.state === 'done') return;
+      fetch(updBase() + '/check-update', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) { if (j && typeof j.hasUpdate === 'boolean') { u.info = j; render(); } }, function () {});
+    }
+    el('vgu-upd-notes').addEventListener('click', function () { u.notes = !u.notes; render(); });
+    el('vgu-upd-go').addEventListener('click', function () {
+      if (u.state === 'done') { var c = el('vg-close'); if (c) c.click(); return; }
+      if (u.state === 'busy' || u.asking || !u.info || !u.info.hasUpdate) return;
+      u.asking = true;
+      jobBusy().then(function (busy) {
+        u.asking = false;
+        if (busy === null) { u.state = 'error'; u.error = "Couldn't ask ncSender whether a job is running, so nothing was updated. Try again."; render(); return; }
+        if (busy) { u.state = 'error'; u.error = 'A job is running or paused. Update the plugin when the job has finished.'; render(); return; }
+        u.state = 'busy'; u.error = ''; render();
+        fetch(updBase() + '/update', { method: 'POST' }).then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (j) {
+            if (r.ok) { u.state = 'done'; u.notes = false; }
+            else { u.state = 'error'; u.error = 'The update did not work: ' + ((j && (j.error || j.message)) || ('ncSender answered ' + r.status)) + '. Try again, or update under Settings > Plugins.'; }
+            render();
+          });
+        }, function () { u.state = 'error'; u.error = "ncSender couldn't be reached. Try again, or update under Settings > Plugins."; render(); });
+      });
+    });
+    setTimeout(check, 1200);
+    var timer = setInterval(function () { if (!document.body.contains(root)) { clearInterval(timer); return; } check(); }, UPD_EVERY_MS);
+  })();
+
 })();
 </script>

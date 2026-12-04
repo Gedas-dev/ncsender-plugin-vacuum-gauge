@@ -1,6 +1,6 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.10.0** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
+**Version 1.11.0** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
 
 A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressure sensor on the vacuum line, and a plugin shows the reading inside [ncSender](https://github.com/siganberg/ncSender). If the vacuum drops during a job, it can warn you, pause, or stop the job and raise Z.
 
@@ -20,6 +20,7 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 - **Dial direction:** green on the left as standard, or turned round.
 - **Shop displays** (optional) show the vacuum anywhere in the shop.
 - **Firmware updates over WiFi:** after the first USB flash, the gauge and the shop displays update from the plugin window. No cable, no flasher.
+- **Update the plugin from its window:** when a new version is out, the window says so and **Update now** installs it. Your settings are kept.
 
 ## Parts
 
@@ -48,6 +49,14 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 - **Find** asks every address of your home network for the gauge, a few seconds in all, and lists what it finds, with the vacuum it reads or a note that its sensor is not connected. **Use** puts the address in; then press **Save**. Nothing on the gauge is changed.
 - **When the gauge doesn't answer** the window shows the steps: power and WiFi (with a link to the web flasher), Find, Save.
 - **Status line:** next to the name at the top, one line says if the gauge is connected, or what needs attention first (no reply, vacuum below the minimum, a job being stopped, a firmware update). Click it to go there.
+
+## Update the plugin from its window
+
+![A bar under the top of the window: version 1.11.0 of the plugin is ready, What's new shows the release notes, Update now installs it, and then it says to close the window and open it again.](docs/update.gif)
+
+- When ncSender finds a newer version on GitHub, a bar under the top of the window says so. **What's new** shows the release notes and **Update now** installs it, the same as Settings → Plugins. Your settings are kept.
+- It won't update while a job is running or paused.
+- After the update, close the window and open it again to use the new version. ncSender asks GitHub at most every 15 minutes, so a new version can take that long to show.
 
 ## Firmware updates over WiFi
 

@@ -757,5 +757,103 @@ test('devices page: an update is only sent from "Update now", after its confirma
   ok(!/pluginContext\.log\(/.test(WINDOW), 'the window never calls pluginContext.log');
 });
 
+// ---- "Update now" in the window: runs the window's own update code against a fake ncSender ----------
+// The fetches answer at once (a synchronous stand-in for promises), so every step can be checked in order.
+function updWorld(html, P, closeId, opts) {
+  opts = opts || {};
+  const start = html.indexOf('// ---- Update this plugin from its own window');
+  const from = html.indexOf('(function () {', start), end = html.indexOf('\n  })();\n', from) + 8;
+  if (start < 0 || from < 0 || end < 8) throw new Error('update code not found in the window');
+  const code = html.slice(from, end);
+  const sync = (v, bad) => ({ then(a, b) { try { if (bad) return b ? sync(b(v)) : sync(v, true); const r = a ? a(v) : v; return r && r.then ? r : sync(r); } catch (e) { return sync(e, true); } }, catch(b) { return this.then(null, b); } });
+  const w = { calls: [], job: null, info: { hasUpdate: false, currentVersion: '1.0.0' }, updateAnswer: { status: 200, body: { success: true } }, stateDown: false, closed: 0, timers: [], intervals: [] };
+  const els = {};
+  // as in a page, textContent and innerHTML are one content: setting either replaces it
+  const elem = (id) => els[id] || (els[id] = { id, hidden: id === P + '-upd' || id === P + '-upd-list', _c: '', className: '', disabled: false, on: {},
+    get textContent() { return this._c.replace(/<[^>]*>/g, ''); }, set textContent(v) { this._c = String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'); },
+    get innerHTML() { return this._c; }, set innerHTML(v) { this._c = String(v); },
+    addEventListener(t, f) { this.on[t] = f; }, click() { if (id === closeId) w.closed++; if (this.on.click) this.on.click(); } });
+  const res = (status, body) => ({ ok: status >= 200 && status < 300, status, json: () => body === undefined ? sync(new Error('no json'), true) : sync(body) });
+  const fetch = (url, o) => {
+    const m = (o && o.method) || 'GET'; w.calls.push(m + ' ' + url);
+    if (/\/check-update$/.test(url)) return sync(res(200, w.info));
+    if (/\/api\/server-state$/.test(url)) return w.stateDown ? sync(new Error('offline'), true) : sync(res(200, { jobLoaded: w.job ? { status: w.job } : null }));
+    if (/\/update$/.test(url) && m === 'POST') return sync(res(w.updateAnswer.status, w.updateAnswer.body));
+    return sync(res(404, {}));
+  };
+  const root = { querySelector: (sel) => elem(sel.slice(1)) };
+  const fn = new Function('root', 'document', 'fetch', 'setTimeout', 'setInterval', 'clearInterval', 'BASE', 'apiBase', 'PLUGIN_ID', code);
+  fn(root, { body: { contains: () => true } }, fetch, (f) => w.timers.push(f), (f) => { w.intervals.push(f); return 1; }, () => {}, 'http://nc', () => 'http://nc', opts.id || 'my.plugin');
+  w.el = elem; w.P = P;
+  w.open = () => { w.timers.splice(0).forEach((f) => f()); };   // the first check, 1.2 s after opening
+  w.later = () => { w.intervals.forEach((f) => f()); };         // the 30-minute re-check
+  w.text = () => elem(P + '-upd-text').textContent;
+  w.go = () => elem(P + '-upd-go').click();
+  w.updates = () => w.calls.filter((c) => /^POST .*\/update$/.test(c)).length;
+  return w;
+}
+const UPD_NEW = { hasUpdate: true, currentVersion: '1.0.0', latestVersion: '1.1.0', releaseNotes: "## What's Changed\n\n### New Features\n- **Update**: from the window.\n\n### Bug Fixes\n- **Text**: <b>no</b> markup.\n" };
+const UPD_CASES = [
+  ['no update: nothing is shown and nothing is installed', (w, ok) => {
+    w.open(); ok(w.el(w.P + '-upd').hidden === true, 'hidden'); w.go(); ok(w.updates() === 0, 'no update call');
+    ok(w.calls[0] === 'GET http://nc/api/plugins/my.plugin/check-update', 'asks ncSender for this plugin: ' + w.calls[0]);
+  }],
+  ['an update: the banner names both versions and opening the window installs nothing', (w, ok) => {
+    w.info = UPD_NEW; w.open();
+    ok(w.el(w.P + '-upd').hidden === false, 'shown');
+    ok(w.text() === 'Version 1.1.0 of this plugin is ready. You have 1.0.0. Your settings are kept.', w.text());
+    ok(w.updates() === 0 && w.calls.every((c) => /^GET /.test(c)), 'only questions are sent');
+  }],
+  ["What's new shows the release notes, with any markup in them shown as text", (w, ok) => {
+    w.info = UPD_NEW; w.open(); w.el(w.P + '-upd-notes').click();
+    const l = w.el(w.P + '-upd-list');
+    ok(l.hidden === false, 'list shown');
+    ok(l.innerHTML === '<h5>New Features</h5><li><b>Update</b>: from the window.</li><h5>Bug Fixes</h5><li><b>Text</b>: &lt;b&gt;no&lt;/b&gt; markup.</li>', l.innerHTML);
+    w.el(w.P + '-upd-notes').click(); ok(l.hidden === true, 'hidden again');
+  }],
+  ['a running or paused job blocks the update', (w, ok) => {
+    w.info = UPD_NEW; w.open();
+    ['running', 'paused'].forEach((j) => { w.job = j; w.go(); ok(w.text() === 'A job is running or paused. Update the plugin when the job has finished.', w.text()); });
+    ok(w.updates() === 0, 'no update call');
+    w.job = 'completed'; w.go(); ok(w.updates() === 1, 'a finished job does not block');
+  }],
+  ['if the job state cannot be read, nothing is updated', (w, ok) => {
+    w.info = UPD_NEW; w.open(); w.stateDown = true; w.go();
+    ok(w.updates() === 0, 'no update call'); ok(/Couldn't ask ncSender whether a job is running/.test(w.text()), w.text());
+  }],
+  ['a failed update is told, with what ncSender said, and can be tried again', (w, ok) => {
+    w.info = UPD_NEW; w.open(); w.updateAnswer = { status: 400, body: { error: 'download failed' } }; w.go();
+    ok(w.text() === 'The update did not work: download failed. Try again, or update under Settings > Plugins.', w.text());
+    ok(w.el(w.P + '-upd-go').textContent === 'Try again', 'button');
+    w.updateAnswer = { status: 500, body: undefined }; w.go(); ok(/ncSender answered 500/.test(w.text()), w.text());
+    w.updateAnswer = { status: 200, body: { success: true } }; w.go(); ok(w.updates() === 3 && /^Updated to 1.1.0\./.test(w.text()), w.text());
+  }],
+  ['after the update: reopen the window, the button closes it, and it is not installed twice', (w, ok) => {
+    w.info = UPD_NEW; w.open(); w.go();
+    ok(w.text() === 'Updated to 1.1.0. Close this window and open it again to use the new version.', w.text());
+    ok(w.el(w.P + '-upd-go').textContent === 'Close', 'button reads Close');
+    w.go(); ok(w.closed === 1 && w.updates() === 1, 'Close closes and does not update again');
+    const before = w.calls.length; w.later(); ok(w.calls.length === before, 'no more checks after the update');
+  }],
+  ['an update that appears later is found by the 30-minute check', (w, ok) => {
+    w.open(); ok(w.el(w.P + '-upd').hidden === true, 'nothing at first');
+    w.info = UPD_NEW; w.later(); ok(w.el(w.P + '-upd').hidden === false, 'shown later');
+  }],
+  ['nonsense from check-update is ignored', (w, ok) => {
+    w.info = UPD_NEW; w.open(); w.info = { hasUpdate: 'yes' }; w.later();
+    ok(w.text() === 'Version 1.1.0 of this plugin is ready. You have 1.0.0. Your settings are kept.', 'the last good answer stays');
+  }]
+];
+const UPD_HTML = require('fs').readFileSync(require('path').join(__dirname, '..', 'plugin', 'config.html'), 'utf8');
+UPD_CASES.forEach(([name, fn]) => test('update from the window: ' + name, () => fn(updWorld(UPD_HTML, 'vgu', 'vg-close'), (c, what) => { if (!c) throw new Error(what || 'condition is false'); })));
+test('update from the window: only Update now installs, and only after asking about the job', () => {
+  const code = UPD_HTML.slice(UPD_HTML.indexOf('// ---- Update this plugin from its own window'));
+  const posts = code.split("method: 'POST'").length - 1;
+  if (posts !== 1) throw new Error('one POST in the update code, found ' + posts);
+  const go = code.slice(code.indexOf("el('vgu-upd-go').addEventListener"));
+  if (!(go.indexOf('jobBusy()') >= 0 && go.indexOf('jobBusy()') < go.indexOf("/update'"))) throw new Error('the job is asked about before the update');
+  if (/window\.(confirm|alert)\(/.test(code)) throw new Error('no browser dialogs');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + (passed + failed) + ' tests');
 process.exit(failed ? 1 : 0);
