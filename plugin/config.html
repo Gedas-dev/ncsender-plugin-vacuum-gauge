@@ -49,6 +49,9 @@
     .plugin-dialog-container .vg-grid { grid-template-columns: 140px minmax(0, 1fr) 300px; grid-template-rows: minmax(0, 1fr); grid-template-areas: "dial scene form"; gap: 12px; }
     .plugin-dialog-container .vg-row { grid-template-columns: minmax(0, 1fr) 152px; }
     .plugin-dialog-container .vg-pump .vg-btn { min-width: 0; padding: 7px 10px; }
+    .plugin-dialog-container .vg-power { gap: 6px; font-size: 0.8rem; }
+    .plugin-dialog-container .vg-power .vg-pw { padding: 5px 6px 8px; gap: 5px; }
+    .plugin-dialog-container .vg-pw-bar { left: 21px; right: 6px; }
     .plugin-dialog-container .vg-root select { font-size: 0.8rem; padding: 6px 4px; }
     .plugin-dialog-container .vg-steps { font-size: 0.7rem; gap: 4px; }
     .plugin-dialog-container .vg-step { padding: 2px 6px; }
@@ -72,6 +75,16 @@
   .vg-pump .vg-btn { min-width: 132px; padding: 10px 16px; margin-left: auto; }
   .vg-pump .vg-btn.vg-stop { background: #e5484d; border-color: #e5484d; color: #fff; }
   .vg-pump .vg-btn:disabled { opacity: 0.45; cursor: default; }
+  /* dust extractor and pump amps, the same strip as on the shop displays */
+  .vg-power { display: flex; gap: 8px; margin-bottom: 8px; font-size: 0.85rem; }
+  .vg-power[hidden] { display: none; }
+  .vg-power .vg-pw { flex: 1 1 0; min-width: 0; position: relative; display: flex; align-items: center; gap: 7px; padding: 6px 10px 9px; border-radius: 8px; background: var(--color-surface, #18222b); border: 1px solid var(--color-border, #3a4652); }
+  .vg-pw-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .vg-pw-name { color: var(--color-text-secondary, #9aa7b3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vg-pw-val { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .vg-pw-bar { position: absolute; left: 27px; right: 10px; bottom: 4px; height: 3px; border-radius: 2px; background: var(--color-border, #2c3844); overflow: hidden; }
+  .vg-pw-bar span { display: block; height: 100%; }
+  .vg-power .vg-pw-note { flex: 1; color: var(--color-text-secondary, #9aa7b3); font-size: 0.8rem; }
   .vg-steps { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; font-size: 0.8rem; color: var(--color-text-secondary, #9aa7b3); }
   .vg-step { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--color-border, #3a4652); white-space: nowrap; }
   .vg-step.vg-on { border-color: var(--vg-air); color: var(--color-text-primary, #e8edf2); font-weight: 700; }
@@ -374,6 +387,7 @@
         <span class="vg-msg" id="vg-pump-msg"></span>
         <button class="vg-btn vg-primary" id="vg-pump-btn" type="button">Start pump</button>
       </div>
+      <div class="vg-power" id="vg-power" hidden></div>
       <svg viewBox="0 0 640 320" role="img" aria-label="Vacuum table animation">
         <line x1="20" y1="304" x2="620" y2="304" stroke="currentColor" stroke-width="1.5" opacity="0.35"/>
         <!-- frame legs -->
@@ -1094,6 +1108,77 @@
     if (!pump.busy) pumpAsk({});
   }, 2000);
   pumpAsk({});
+
+  // ---- Dust extractor and vacuum pump, from the Shelly Dust & Vacuum plugin ----
+  // The same reading the shop displays use ({action:"meter"}, plugin 0.7.3 or
+  // newer). Read only: nothing here switches anything. Gives null when the
+  // reply is not a meter reading, else one cell per device (dust, then pump).
+  function vgPowerCells(reply) {
+    if (!reply || reply.meter !== 1 || !Array.isArray(reply.devices)) return null;
+    var out = [], i, d, c, amps, limit, load;
+    for (i = 0; i < reply.devices.length && out.length < 2; i++) {
+      d = reply.devices[i];
+      if (!d || (d.key !== 'dust' && d.key !== 'pump')) continue;
+      amps = typeof d.amps === 'number' && isFinite(d.amps) && d.amps >= 0 && d.amps < 1000 ? d.amps : null;
+      limit = typeof d.limit === 'number' && isFinite(d.limit) && d.limit > 0 && d.limit < 1000 ? d.limit : null;
+      load = d.load === 'over' ? 2 : d.load === 'near' ? 1 : 0;
+      c = { key: d.key, name: d.key === 'dust' ? 'Dust' : 'Pump', dot: '#7d8a96', text: '--', warn: '', fill: null };
+      if (d.reach === false) { c.dot = '#e5484d'; c.text = 'no reply'; }
+      else if (d.busy === true) { c.dot = '#f5b83d'; c.text = '...'; }
+      else if (d.on === true) {
+        c.dot = load === 2 ? '#e5484d' : load === 1 ? '#f5b83d' : '#3fb950';
+        c.warn = load === 2 ? '#e5484d' : load === 1 ? '#f5b83d' : '';
+        c.text = amps !== null ? amps.toFixed(1) + ' A' : 'On';
+        if (amps !== null && limit !== null) c.fill = Math.min(1, amps / limit);
+      } else if (d.on === false) c.text = 'Off';
+      out.push(c);
+    }
+    return out;
+  }
+  function vgPowerHtml(cells) {
+    var h = '', i, c;
+    for (i = 0; i < cells.length; i++) {
+      c = cells[i];
+      h += '<span class="vg-pw"><i class="vg-pw-dot" style="background:' + c.dot + '"></i><span class="vg-pw-name">' + c.name + '</span>' +
+        '<b class="vg-pw-val"' + (c.warn ? ' style="color:' + c.warn + '"' : '') + '>' + c.text + '</b>' +
+        (c.fill !== null ? '<span class="vg-pw-bar"><span style="width:' + Math.max(2, Math.round(c.fill * 100)) + '%;background:' + c.dot + '"></span></span>' : '') + '</span>';
+    }
+    return h;
+  }
+  // Asked every 2 seconds; every 10 when the plugin is not there.
+  var power = { askedAt: 0, cells: null, okAt: 0, note: '', next: 0, busy: false };
+  var POWER_MS = 2000, POWER_ABSENT_MS = 10000, POWER_STALE_MS = 8000;
+  function powerAsk() {
+    var now = Date.now();
+    // A question that never got an answer is given up after 10 s.
+    if ((power.busy && now - power.askedAt < 10000) || now < power.next) return;
+    power.busy = true; power.askedAt = now;
+    fetch(apiBase() + '/api/plugins/' + SHELLY_ID + '/request', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'meter' }), cache: 'no-store'
+    }).then(function (res) { return res.ok ? res.json() : (res.status === 404 ? { absent: true } : null); })
+      .catch(function () { return null; })
+      .then(function (r) {
+        power.busy = false;
+        var cells = vgPowerCells(r);
+        power.next = Date.now() + (r && r.absent ? POWER_ABSENT_MS : POWER_MS);
+        if (cells) { power.cells = cells; power.okAt = Date.now(); power.note = ''; }
+        else if (r && r.absent) { power.cells = null; power.note = ''; }
+        else if (r && r.devices) { power.cells = null; power.note = 'Update Shelly Dust & Vacuum to 0.7.3 or newer to see the amps here.'; }
+        powerShow();
+      });
+  }
+  function powerShow() {
+    var box = $('vg-power'); if (!box) return;
+    var fresh = power.cells && Date.now() - power.okAt <= POWER_STALE_MS;
+    var html = fresh && power.cells.length ? vgPowerHtml(power.cells) : power.note ? '<span class="vg-pw-note">' + fwEsc(power.note) + '</span>' : '';
+    box.hidden = !html;
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+  var powerTimer = setInterval(function () {
+    if (!document.body.contains(root)) { clearInterval(powerTimer); return; }
+    powerAsk(); powerShow();
+  }, 1000);
+  powerAsk();
 
   var machineText = '';
   function showMachine(m) {

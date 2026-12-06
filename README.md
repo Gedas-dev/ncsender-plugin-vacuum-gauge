@@ -1,6 +1,6 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.11.3** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
+**Version 1.11.4** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
 
 A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressure sensor on the vacuum line, and a plugin shows the reading inside [ncSender](https://github.com/siganberg/ncSender). If the vacuum drops during a job, it can warn you, pause, or stop the job and raise Z.
 
@@ -10,6 +10,10 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 
 ![Mini gauge styles: Number, Dial, Bar, Slim, Colour block](docs/mini-styles.png)
 
+![Animation of the window and the pinned mini gauge with the dust extractor and pump along the bottom: both off, the pump switching on, both running, both close to their 8 A limit in orange, the dust extractor over it in red, and the dust extractor off again](docs/window-power.gif)
+
+![The mini gauge in each style with the dust extractor at 6.4 A and the pump at 7.6 A along the bottom: Number, Dial, Bar, Slim, Colour block, and Number in the light theme](docs/mini-power.png)
+
 ## Features
 
 - **Full-screen window** with a live picture of the vacuum table. It fits any monitor, landscape or portrait.
@@ -17,6 +21,7 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 - **Vacuum check during a job:** warning, feed hold, pause and park Z, or stop the job and raise Z to Safe Z.
 - **Pin = check on, unpin = off.** Unpin the mini gauge when you use clamps. Other choices under "Check the vacuum": *Pinned or display on*, *Always*, *Vacuum jobs only*.
 - **Start pump / Stop pump button**, when the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin is installed with a vacuum pump set up. Stop is locked while a job runs.
+- **Dust extractor and pump amps** in the window and on the pinned mini gauge, when the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin (0.7.3 or newer) has them set up: on or off, the amps, and a bar up to the relay's limit that turns orange when close and red when over. The shop displays show the same.
 - **Dial direction:** green on the left as standard, or turned round.
 - **Displays** (optional) show the vacuum anywhere in the shop.
 - **Firmware updates over WiFi:** after the first USB flash, the gauge and the shop displays update from the plugin window. No cable, no flasher.

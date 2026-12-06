@@ -50,6 +50,25 @@
   .s-block .unit, .s-block .sub { color: inherit; opacity: .8; }
   .s-block .dot { background: currentColor; }
   .s-block .num { font-size: 52px; }
+  /* Dust extractor and pump amps along the bottom, when the Shelly plugin has them */
+  .power { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; display: none; gap: 4px; padding: 0 6px 3px; font-size: 10px; color: var(--text); }
+  #gauge.has-power { padding-bottom: 26px; }
+  #gauge.has-power .power { display: flex; }
+  #gauge.has-power.s-dial svg { width: 118px; }
+  #gauge.has-power.s-dial { gap: 0; }
+  #gauge.has-power.s-block .num { font-size: 40px; }
+  #gauge.has-power.s-number .num { font-size: 34px; }
+  #gauge.has-power.s-bar .num { font-size: 26px; }
+  #gauge.has-power.s-bar .bar { margin: 3px 0 0; }
+  #gauge.has-power .sub:empty { display: none; }
+  .vg-pw { flex: 1 1 0; min-width: 0; position: relative; display: flex; align-items: center; gap: 4px; padding: 0 5px 3px; border-radius: 5px; background: rgba(0, 0, 0, 0.28); height: 19px; }
+  html[data-theme="light"] .vg-pw { background: rgba(0, 0, 0, 0.07); }
+  .vg-pw-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .vg-pw-name { opacity: .75; white-space: nowrap; overflow: hidden; }
+  .vg-pw-val { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .vg-pw-bar { position: absolute; left: 16px; right: 5px; bottom: 2px; height: 2px; border-radius: 1px; background: rgba(127, 127, 127, 0.35); overflow: hidden; }
+  .vg-pw-bar span { display: block; height: 100%; }
+  #gauge.s-block .vg-pw { background: rgba(0, 0, 0, 0.55); color: #f2f5f8; }
 </style>
 </head>
 <body>
@@ -133,7 +152,8 @@
     } else {
       html = label + value + sub;
     }
-    gauge.innerHTML = tools + html;
+    gauge.innerHTML = tools + html + '<div class="power" id="power"></div>';
+    powerHtml = '';
     built = style;
     el('b-style').addEventListener('click', function () {
       var next = STYLES[(STYLES.indexOf(built) + 1) % STYLES.length];
@@ -162,7 +182,9 @@
     gauge.style.transform = 'scale(' + k.toFixed(4) + ')';
     gauge.style.borderRadius = (12 / k).toFixed(1) + 'px';
     var key = zoneKey(r, cfg), z = ZONES[key], ok = key !== 'off';
-    gauge.className = 's-' + style + ' z-' + key;
+    gauge.className = 's-' + style + ' z-' + key + (powerShown() ? ' has-power' : '');
+    var ph = powerShown() ? vgPowerHtml(power.cells) : '';
+    if (ph !== powerHtml) { powerHtml = ph; el('power').innerHTML = ph; }
     gauge.style.setProperty('--zone', z.color);
     gauge.style.setProperty('--on-zone', z.on);
     el('lab').textContent = z.label;
@@ -188,7 +210,67 @@
     }
   }
 
+  // ---- Dust extractor and vacuum pump, from the Shelly Dust & Vacuum plugin ----
+  // The same reading the shop displays use ({action:"meter"}, plugin 0.7.3 or
+  // newer). Read only: nothing here switches anything. Gives null when the
+  // reply is not a meter reading, else one cell per device (dust, then pump).
+  function vgPowerCells(reply) {
+    if (!reply || reply.meter !== 1 || !Array.isArray(reply.devices)) return null;
+    var out = [], i, d, c, amps, limit, load;
+    for (i = 0; i < reply.devices.length && out.length < 2; i++) {
+      d = reply.devices[i];
+      if (!d || (d.key !== 'dust' && d.key !== 'pump')) continue;
+      amps = typeof d.amps === 'number' && isFinite(d.amps) && d.amps >= 0 && d.amps < 1000 ? d.amps : null;
+      limit = typeof d.limit === 'number' && isFinite(d.limit) && d.limit > 0 && d.limit < 1000 ? d.limit : null;
+      load = d.load === 'over' ? 2 : d.load === 'near' ? 1 : 0;
+      c = { key: d.key, name: d.key === 'dust' ? 'Dust' : 'Pump', dot: '#7d8a96', text: '--', warn: '', fill: null };
+      if (d.reach === false) { c.dot = '#e5484d'; c.text = 'no reply'; }
+      else if (d.busy === true) { c.dot = '#f5b83d'; c.text = '...'; }
+      else if (d.on === true) {
+        c.dot = load === 2 ? '#e5484d' : load === 1 ? '#f5b83d' : '#3fb950';
+        c.warn = load === 2 ? '#e5484d' : load === 1 ? '#f5b83d' : '';
+        c.text = amps !== null ? amps.toFixed(1) + ' A' : 'On';
+        if (amps !== null && limit !== null) c.fill = Math.min(1, amps / limit);
+      } else if (d.on === false) c.text = 'Off';
+      out.push(c);
+    }
+    return out;
+  }
+  function vgPowerHtml(cells) {
+    var h = '', i, c;
+    for (i = 0; i < cells.length; i++) {
+      c = cells[i];
+      h += '<span class="vg-pw"><i class="vg-pw-dot" style="background:' + c.dot + '"></i><span class="vg-pw-name">' + c.name + '</span>' +
+        '<b class="vg-pw-val"' + (c.warn ? ' style="color:' + c.warn + '"' : '') + '>' + c.text + '</b>' +
+        (c.fill !== null ? '<span class="vg-pw-bar"><span style="width:' + Math.max(2, Math.round(c.fill * 100)) + '%;background:' + c.dot + '"></span></span>' : '') + '</span>';
+    }
+    return h;
+  }
+
+  // Asked every 2 seconds; every 30 when the Shelly plugin is not installed.
+  // Nothing is shown when it can't be read: the gauge stays as it was.
+  var power = { askedAt: 0, cells: null, okAt: 0, next: 0, busy: false }, powerHtml = '';
+  var SHELLY = apiBase() + '/api/plugins/com.community.shellydustextractor/request';
+  function powerShown() { return !!(power.cells && power.cells.length && Date.now() - power.okAt <= 8000); }
+  function powerTick() {
+    var now = Date.now();
+    // A question that never got an answer is given up after 10 s.
+    if ((power.busy && now - power.askedAt < 10000) || now < power.next) return;
+    power.busy = true; power.askedAt = now;
+    fetch(SHELLY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'meter' }), cache: 'no-store' })
+      .then(function (res) { return res.ok ? res.json() : (res.status === 404 ? { absent: true } : null); })
+      .catch(function () { return null; })
+      .then(function (r) {
+        power.busy = false;
+        var cells = vgPowerCells(r);
+        power.next = Date.now() + (r && r.absent ? 30000 : 2000);
+        if (cells) { power.cells = cells; power.okAt = Date.now(); }
+        else if (r) power.cells = null;
+      });
+  }
+
   function tick() {
+    powerTick();
     if (busy) return;
     busy = true;
     fetch(PLUGIN + '/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'status', port: /^\d+$/.test(PORT) ? parseInt(PORT, 10) : undefined }), cache: 'no-store' })

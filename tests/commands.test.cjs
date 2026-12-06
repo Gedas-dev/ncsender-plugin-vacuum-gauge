@@ -892,6 +892,56 @@ test('displays: both show the dust extractor and pump strip from the Shelly plug
   assert.ok(/pushRotateZoomWithAA\(&framed/.test(ws) && /drawStrip\(framed, H - strip, strip\)/.test(ws));
 });
 
+test('window and pinned mini gauge: both show the dust extractor and pump amps, read the same way', () => {
+  const fs2 = require('fs'), path2 = require('path'), vm2 = require('vm');
+  const page = (n) => fs2.readFileSync(path2.join(__dirname, '..', 'plugin', n), 'utf8');
+  const win = page('config.html'), ov = page('overlay.html');
+  const block = (src) => { const i = src.indexOf('  function vgPowerCells('); assert.ok(i >= 0); return src.slice(i, src.indexOf('\n  }\n', src.indexOf('function vgPowerHtml(', i)) + 4); };
+  assert.strictEqual(block(ov), block(win), 'one and the same code in both');
+  for (const src of [win, ov]) {
+    assert.ok(/shellydustextractor/.test(src) && /JSON\.stringify\(\{ action: 'meter' \}\)/.test(src), 'asks the Shelly plugin for the meter');
+    assert.ok(/<= ?(8000|POWER_STALE_MS)/.test(src), 'hides readings older than 8 s');
+  }
+  // The pinned gauge only reads: the only thing it sends to the Shelly plugin is the meter question.
+  assert.strictEqual((ov.match(/shellydustextractor/g) || []).length, 1);
+  assert.ok(!/action: '(on|off)'/.test(ov));
+  const ctx = vm2.createContext({});
+  vm2.runInContext(block(win), ctx);
+  const cells = (r) => { ctx.__r = r; return vm2.runInContext('vgPowerCells(__r)', ctx); };
+  const html = (c) => { ctx.__c = c; return vm2.runInContext('vgPowerHtml(__c)', ctx); };
+  const on = (key, amps, load, limit) => ({ key, on: true, reach: true, busy: false, amps, limit: limit === undefined ? 8 : limit, load });
+  // Not a meter reading: nothing (older Shelly plugin, no plugin, an error).
+  for (const r of [null, undefined, {}, { devices: {} }, { meter: 2, devices: [] }, { meter: 1 }, { meter: 1, devices: 'x' }, 'text', 5]) assert.strictEqual(cells(r), null, JSON.stringify(r));
+  let c = cells({ meter: 1, devices: [on('dust', 6.44, 'ok'), on('pump', 7.6, 'near')] });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(c.map((x) => [x.name, x.text, x.dot, x.warn]))), [['Dust', '6.4 A', '#3fb950', ''], ['Pump', '7.6 A', '#f5b83d', '#f5b83d']]);
+  assert.ok(Math.abs(c[0].fill - 6.44 / 8) < 1e-9);
+  c = cells({ meter: 1, devices: [on('dust', 9.1, 'over')] });
+  assert.strictEqual(c[0].dot, '#e5484d'); assert.strictEqual(c[0].fill, 1, 'the bar stops at full');
+  // No amps, no limit, off, switching, no reply, unknown.
+  c = cells({ meter: 1, devices: [on('dust', null, null), on('pump', 3, 'ok', null)] });
+  assert.strictEqual(c[0].text, 'On'); assert.strictEqual(c[0].fill, null); assert.strictEqual(c[1].fill, null);
+  assert.strictEqual(cells({ meter: 1, devices: [{ key: 'dust', on: false, reach: true }] })[0].text, 'Off');
+  assert.strictEqual(cells({ meter: 1, devices: [{ key: 'dust', on: true, reach: true, busy: true, amps: 5 }] })[0].text, '...');
+  assert.strictEqual(cells({ meter: 1, devices: [{ key: 'pump', on: true, reach: false, amps: 5 }] })[0].text, 'no reply');
+  assert.strictEqual(cells({ meter: 1, devices: [{ key: 'pump' }] })[0].text, '--');
+  // Mist and air (no amps) are left out; never more than two.
+  c = cells({ meter: 1, devices: [{ key: 'mist', on: true }, on('pump', 2, 'ok'), { key: 'air' }, on('dust', 1, 'ok'), on('dust', 1, 'ok')] });
+  assert.strictEqual(c.map((x) => x.key).join(), 'pump,dust');
+  // Nonsense numbers are not shown as amps, and nothing a reply holds reaches the page as markup.
+  for (const amps of ['7', NaN, Infinity, -1, 5000, '<b>', {}, [3]]) assert.strictEqual(cells({ meter: 1, devices: [on('dust', amps, 'ok')] })[0].text, 'On', String(amps));
+  for (const bad of [{ key: '<img src=x>', on: true }, { key: 'dust', on: true, amps: 2, load: '"><script>' }, null, 7, 'dust']) {
+    const h = html(cells({ meter: 1, devices: [bad, on('pump', 1, 'ok')] }));
+    assert.ok(!/<img|<script|">/.test(h.replace(/style="[^"]*"/g, '').replace(/class="[^"]*"/g, '')), h);
+  }
+  // Random replies never throw.
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const any = () => pick([null, true, false, 0, -1, 7.5, NaN, '', 'on', 'over', 'near', [], {}, 'dust', 'pump']);
+  for (let i = 0; i < 2000; i++) {
+    const r = { meter: pick([1, 1, 1, 0, '1']), devices: Array.from({ length: Math.floor(Math.random() * 5) }, () => pick([null, 3, { key: pick(['dust', 'pump', any()]), on: any(), reach: any(), busy: any(), amps: any(), limit: any(), load: any() }])) };
+    const out = cells(r); if (out) html(out);
+  }
+});
+
 test('flasher: every firmware file the list names is there, and the WiFi update size and MD5 match it', () => {
   const fs2 = require('fs'), path2 = require('path'), crypto = require('crypto');
   const root = path2.join(__dirname, '..', 'docs', 'flasher');
