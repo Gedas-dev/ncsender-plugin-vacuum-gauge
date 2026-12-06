@@ -318,34 +318,34 @@
       "kind": "display",
       "clock": true,
       "name": "Display: Waveshare ESP32-S3-Touch-LCD-5B",
-      "version": "1.10",
-      "description": "The 5 inch touch version, 1024 x 600 (not the ESP32-S3-LCD-5B without touch). Shows the vacuum while the pump runs and a clock when it is off. After this first flash it updates over WiFi from the ncSender plugin.",
+      "version": "1.11",
+      "description": "The 5 inch touch version, 1024 x 600 (not the ESP32-S3-LCD-5B without touch). Shows the vacuum while the pump runs and a clock when it is off. With the ncSender address set, the dust extractor and vacuum pump and their amps show along the bottom. After this first flash it updates over WiFi from the ncSender plugin.",
       "device": "Waveshare ESP32-S3-Touch-LCD-5B",
       "builds": {
         "ESP32-S3": {
           "settingsAddress": 6356992,
           "parts": [
             {
-              "path": "firmware/vacdisplay5b-1.10/ESP32-S3/bootloader.bin",
+              "path": "firmware/vacdisplay5b-1.11/ESP32-S3/bootloader.bin",
               "address": 0
             },
             {
-              "path": "firmware/vacdisplay5b-1.10/ESP32-S3/partitions.bin",
+              "path": "firmware/vacdisplay5b-1.11/ESP32-S3/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacdisplay5b-1.10/ESP32-S3/boot_app0.bin",
+              "path": "firmware/vacdisplay5b-1.11/ESP32-S3/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacdisplay5b-1.10/ESP32-S3/app.bin",
+              "path": "firmware/vacdisplay5b-1.11/ESP32-S3/app.bin",
               "address": 65536
             }
           ],
           "app": {
-            "path": "firmware/vacdisplay5b-1.10/ESP32-S3/app.bin",
-            "size": 1289616,
-            "md5": "d5e210cc5691420bf3d7b30cd513c28a"
+            "path": "firmware/vacdisplay5b-1.11/ESP32-S3/app.bin",
+            "size": 1307952,
+            "md5": "1cdb57c57ba597b4a051e7674af44057"
           }
         }
       }

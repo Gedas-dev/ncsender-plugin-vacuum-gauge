@@ -1,6 +1,6 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.11.2** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
+**Version 1.11.3** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/) · [Install Guide (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf)
 
 A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressure sensor on the vacuum line, and a plugin shows the reading inside [ncSender](https://github.com/siganberg/ncSender). If the vacuum drops during a job, it can warn you, pause, or stop the job and raise Z.
 
@@ -84,16 +84,20 @@ An **M5Stack CoreS3 Lite** or a **Waveshare ESP32-S3-Touch-LCD-5B** (5 inch) sho
 
 ![The display views on the CoreS3 Lite, lying and upright: Dial, Number, Bar, Colour block and the clock](docs/shop-displays.png)
 
-**Dust extractor and vacuum pump (CoreS3 Lite, display 1.12 or newer):** with the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin in ncSender, a strip at the bottom of every page shows whether each one runs. With a Shelly that measures current, it also shows the amps, with a bar up to the relay's limit that turns orange when close and red when over. The display only shows this; it never switches anything.
+**Dust extractor and vacuum pump (CoreS3 Lite 1.12 or newer, Waveshare 5B 1.11 or newer):** with the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin in ncSender, a strip at the bottom of every page shows whether each one runs. With a Shelly that measures current, it also shows the amps, with a bar up to the relay's limit that turns orange when close and red when over. On the Waveshare 5B the whole page is drawn a little smaller above the strip, so nothing is covered. The display only shows this; it never switches anything.
 
 To set it up:
 1. In ncSender, update **Shelly Dust & Vacuum** to 0.7.3 or newer.
 2. Find the ncSender computer's IP address. It's in the browser's address bar when you open ncSender: for `http://192.168.1.20:8090` it is `192.168.1.20`. With the ncSender app, look it up on that computer (Mac: System Settings → Wi-Fi → Details; Windows: `ipconfig`).
-3. In the [web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/), choose **Display: M5Stack CoreS3 Lite**, fill in the WiFi and gauge address, and type that IP in **ncSender computer address**. Flash with Chrome or Edge over USB-C.
+3. In the [web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/), choose your display, fill in the WiFi and gauge address, and type that IP in **ncSender computer address**. Flash with Chrome or Edge over USB-C. A display that already has the ncSender address set (for the green and red levels) only needs the update from the **Devices** page.
 
 If something is wrong, the strip says what: **No reply from ncSender** (wrong address, or ncSender not running), **Update Shelly Dust & Vacuum** (plugin older than 0.7.3), **not in ncSender** (plugin not installed; shown for two minutes after start-up) or **no Shelly address set**. No strip at all means the ncSender address is empty.
 
 ![The CoreS3 Lite with the strip at the bottom: dust extractor at 7.2 A of an 8 A relay in orange and the pump at 5.8 A; the clock with both off; and upright with both running](docs/shop-display-power.png)
+
+![The Waveshare 5B with the strip at the bottom: the dial and the colour block lying, with the dust extractor at 6.4 A and the pump at 7.6 A of an 8 A relay in orange; the dial upright with the two above each other](docs/shop-display-5b-power.png)
+
+![Animation of the Waveshare 5B strip: both running, the bar page, the dust extractor over its 8 A limit in red, the strip greyed when the Shelly plugin stops answering, and the clock with both off](docs/display-5b-power.gif)
 
 **Sensor on the gauge:** four wires from the ENV unit to the ATOM Lite: white to G21, yellow to G25, red to 5V, black to G.
 

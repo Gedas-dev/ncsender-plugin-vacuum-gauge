@@ -874,6 +874,42 @@ test('names: the Devices page uses the same names and keeps a part number whole'
   ok(/\$\('vgd-title'\)\.innerHTML = whole\(d\.name\);/.test(WINDOW) && /<span class="vgd-name">' \+ whole\(d\.name\)/.test(WINDOW), 'title and list use it');
 });
 
+const assert = require('assert');
+test('displays: both show the dust extractor and pump strip from the Shelly plugin, the same way', () => {
+  const fs2 = require('fs'), path2 = require('path');
+  const ino = (n) => fs2.readFileSync(path2.join(__dirname, '..', 'firmware', n, n + '.ino'), 'utf8');
+  const core = ino('VacDisplay'), ws = ino('VacDisplay5B');
+  const fn = (src, name) => { const i = src.indexOf(name); assert.ok(i >= 0, name); return src.slice(i, src.indexOf('\n}\n', i) + 3); };
+  for (const src of [core, ws]) {
+    assert.ok(src.includes('/api/plugins/com.community.shellydustextractor/request'), 'asks the Shelly plugin');
+    assert.ok(src.includes('{\\"action\\":\\"meter\\"}'), 'for the meter');
+    assert.ok(/pollPower\(now\);/.test(src), 'from the main loop');
+  }
+  // The reading and the reasons are one and the same code on both screens.
+  for (const f of ['int jsonFlag(', 'bool parseMeter(', 'void pollPower(', 'void cleanNcHost(', 'String powerProblem(', 'const char* powerName(']) assert.strictEqual(fn(ws, f), fn(core, f), f);
+  assert.ok(/const unsigned long POWER_MS = 2000, POWER_SLOW_MS = 10000, POWER_ABSENT_MS = 60000, POWER_STALE_MS = 8000;/.test(ws));
+  // The 5B shows the whole page smaller above the strip, so nothing on it is covered.
+  assert.ok(/pushRotateZoomWithAA\(&framed/.test(ws) && /drawStrip\(framed, H - strip, strip\)/.test(ws));
+});
+
+test('flasher: every firmware file the list names is there, and the WiFi update size and MD5 match it', () => {
+  const fs2 = require('fs'), path2 = require('path'), crypto = require('crypto');
+  const root = path2.join(__dirname, '..', 'docs', 'flasher');
+  const m = JSON.parse(fs2.readFileSync(path2.join(root, 'manifest.json'), 'utf8'));
+  for (const f of m.firmwares) for (const b of Object.values(f.builds)) {
+    for (const p of b.parts) assert.ok(fs2.existsSync(path2.join(root, p.path)), p.path);
+    const app = fs2.readFileSync(path2.join(root, b.app.path));
+    assert.strictEqual(b.app.size, app.length, b.app.path + ' size');
+    assert.strictEqual(b.app.md5, crypto.createHash('md5').update(app).digest('hex'), b.app.path + ' md5');
+    assert.ok(b.app.path.includes('-' + f.version + '/'), f.id + ' folder names the version');
+  }
+  const v = (n, file) => /#define FW_VERSION "([^"]+)"/.exec(fs2.readFileSync(path2.join(__dirname, '..', 'firmware', n, file), 'utf8'))[1];
+  const byId = Object.fromEntries(m.firmwares.map((f) => [f.id, f.version]));
+  assert.strictEqual(byId['display-ws5b'], v('VacDisplay5B', 'VacDisplay5B.ino'));
+  assert.strictEqual(byId['display-cores3'], v('VacDisplay', 'VacDisplay.ino'));
+  assert.strictEqual(byId.gauge, v('VacGauge', 'VacGauge.ino'));
+});
+
 test('window: anything marked hidden stays hidden (the Devices arrow showed with nothing to update)', () => {
   ok(/\.vg-root \[hidden\] \{ display: none !important; \}/.test(WINDOW), 'one rule hides every [hidden] element in the window');
   const markup = WINDOW.slice(WINDOW.indexOf('<div class="vg-root" id="vg-root">'));

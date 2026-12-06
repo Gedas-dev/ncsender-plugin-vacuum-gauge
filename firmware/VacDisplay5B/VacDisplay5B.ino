@@ -10,6 +10,14 @@
  *   Hold a finger on the screen for 2 seconds to turn the picture a quarter
  *   turn, for a screen mounted upright or upside down. It is remembered.
  *
+ * Dust extractor and vacuum pump: with the ncSender address set and the
+ * "Shelly Dust & Vacuum" plugin (0.7.3 or newer) in ncSender, a strip at the
+ * bottom of every page shows whether each one runs, and its amps when its
+ * Shelly measures them, the same as on the M5Stack CoreS3 display. The page
+ * above it is drawn a little smaller to make room. When it can't get them,
+ * the strip says why. Without that plugin the strip says so for the first
+ * two minutes after start-up, then goes away.
+ *
  * Temperature and humidity (optional): plug an SHT30, SHT40 or AHT20 sensor
  * (or an M5Stack ENV III / ENV IV unit) into the board's I2C connector
  * (3V3, GND, SDA, SCL). Or plug the sensor into the gauge instead: the
@@ -45,7 +53,7 @@
 #include <esp_partition.h>
 #include "VacFont.h"   // smooth large text - keep this file in the same folder
 
-#define FW_VERSION "1.10"
+#define FW_VERSION "1.11"
 #define OTA_KIND "ws5b"
 
 enum Zone { Z_GREEN, Z_YELLOW, Z_RED, Z_OFF };
@@ -74,11 +82,25 @@ const bool  FAHRENHEIT      = false;
 // Dial with 0 on the right, like a mechanical vacuum gauge.
 const bool  DIAL_REVERSED = false;
 
-// Optional. Put the ncSender PC's IP address here (for example "192.168.1.20")
-// and the display uses the same green and red levels as the ncSender plugin.
+// Optional. Put the ncSender PC's IP address here (for example "192.168.1.20";
+// "http://" and ":8090" are fine too, they are taken off). The display then uses
+// the same green and red levels as the ncSender plugin, and shows the dust
+// extractor and vacuum pump from the Shelly Dust & Vacuum plugin.
 const char* NCSENDER_HOST = "";
 const int   NCSENDER_PORT = 8090;
 // ------------------------------------------------------
+
+// Dust extractor and vacuum pump, read from the "Shelly Dust & Vacuum" plugin in ncSender.
+// Two at most: the first two with an address, in the plugin's order.
+struct PowerDevice {
+  char key[8];
+  int on;            // 1 on, 0 off, -1 not known
+  int reach;         // 1 answers, 0 doesn't, -1 not asked yet
+  bool busy;         // a switch is on its way
+  bool hasAmps, hasLimit;
+  float amps, limit;
+  int load;          // 0 ok or not known, 1 close to the limit, 2 over it
+};
 
 // ---------- the board: screen, touch, backlight ----------
 
@@ -190,6 +212,7 @@ String wifiProblem = "No WiFi";
 
 // Settings in use: from the lines above, or saved by the web flasher.
 String wifiSsid, wifiPass, gaugeHost, ncHost, timeZone;
+int ncPort = NCSENDER_PORT;
 bool useFahrenheit = false;
 // Added to the measured temperature (degrees C), set on the flasher page.
 // A sensor close to warm electronics reads a few degrees too high.
@@ -209,6 +232,19 @@ bool touchTurned = false;
 int rotation = 0;
 bool portrait() { return H > W; }
 String lastDrawn = "";
+
+const int POWER_MAX = 2;
+PowerDevice power[POWER_MAX];
+int powerCount = 0;
+bool powerSeen = false;            // the plugin answered once since the screen started
+String powerNote = "";             // a line in place of the devices, e.g. "update the plugin"
+unsigned long powerOkMs = 0, lastPowerMs = 0;
+int powerFails = 0;
+bool powerAbsent = false;          // ncSender answers, but the plugin isn't there
+bool powerAsked = false;           // asked at least once
+const unsigned long POWER_ABSENT_SHOWN_MS = 120000;   // "no such plugin" shows this long after start-up
+const unsigned long POWER_MS = 2000, POWER_SLOW_MS = 10000, POWER_ABSENT_MS = 60000, POWER_STALE_MS = 8000;
+
 
 uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return lcd.color565(r, g, b); }
 
@@ -329,7 +365,7 @@ void pollLevels() {
   HTTPClient http;
   http.setConnectTimeout(1200);
   http.setTimeout(1500);
-  if (http.begin(String("http://") + ncHost + ":" + NCSENDER_PORT + "/api/plugins/community.vacuum-gauge/settings")) {
+  if (http.begin(String("http://") + ncHost + ":" + ncPort + "/api/plugins/community.vacuum-gauge/settings")) {
     if (http.GET() == 200) {
       String body = http.getString();
       float g, y;
@@ -350,6 +386,142 @@ void pollLevels() {
     }
     http.end();
   }
+}
+
+// ---------- dust extractor and vacuum pump (Shelly plugin in ncSender) ----------
+// The same as on the M5Stack CoreS3 display (VacDisplay.ino), drawn larger.
+
+// Find "key":true / false in a small JSON text. -1 when it is null or not there.
+int jsonFlag(const String& json, const char* key) {
+  String pat = String("\"") + key + "\":";
+  int i = json.indexOf(pat);
+  if (i < 0) return -1;
+  i += pat.length();
+  while (i < (int)json.length() && json[i] == ' ') i++;
+  if (json.substring(i, i + 4) == "true") return 1;
+  if (json.substring(i, i + 5) == "false") return 0;
+  return -1;
+}
+
+// Reads the plugin's short reply: {"meter":1,"devices":[{"key":"dust",...},...]}.
+// Returns false when it isn't one.
+bool parseMeter(const String& body) {
+  if (body.indexOf("\"meter\":") < 0) return false;
+  int count = 0;
+  int at = body.indexOf("{\"key\":\"");
+  while (at >= 0 && count < POWER_MAX) {
+    int end = body.indexOf('}', at);
+    if (end < 0) break;
+    String one = body.substring(at, end + 1);
+    PowerDevice& d = power[count];
+    int k0 = 8, k1 = one.indexOf('"', k0);
+    String key = k1 > k0 ? one.substring(k0, k1) : String("");
+    if (key.length() == 0 || key.length() >= sizeof(d.key)) { at = body.indexOf("{\"key\":\"", end); continue; }
+    strncpy(d.key, key.c_str(), sizeof(d.key));
+    d.key[sizeof(d.key) - 1] = 0;
+    d.on = jsonFlag(one, "on");
+    d.reach = jsonFlag(one, "reach");
+    d.busy = jsonFlag(one, "busy") == 1;
+    float v;
+    d.hasAmps = jsonNumber(one, "amps", v) && v >= 0 && v < 1000;
+    d.amps = d.hasAmps ? v : 0;
+    d.hasLimit = jsonNumber(one, "limit", v) && v > 0 && v < 1000;
+    d.limit = d.hasLimit ? v : 0;
+    d.load = one.indexOf("\"load\":\"over\"") >= 0 ? 2 : (one.indexOf("\"load\":\"near\"") >= 0 ? 1 : 0);
+    count++;
+    at = body.indexOf("{\"key\":\"", end);
+  }
+  powerCount = count;
+  return true;
+}
+
+// Every 2 seconds while the plugin answers; every 10 when ncSender doesn't;
+// once a minute when ncSender has no such plugin.
+void pollPower(unsigned long now) {
+  if (ncHost.length() == 0 || WiFi.status() != WL_CONNECTED) return;
+  unsigned long every = powerAbsent ? POWER_ABSENT_MS : (powerFails >= 3 ? POWER_SLOW_MS : POWER_MS);
+  if (lastPowerMs != 0 && now - lastPowerMs < every) return;
+  lastPowerMs = now ? now : 1;
+  HTTPClient http;
+  http.setConnectTimeout(800);
+  http.setTimeout(1200);
+  http.setReuse(false);
+  String url = String("http://") + ncHost + ":" + ncPort + "/api/plugins/com.community.shellydustextractor/request";
+  bool ok = false;
+  powerAsked = true;
+  if (http.begin(url)) {
+    http.addHeader("Content-Type", "application/json");
+    int code = http.POST("{\"action\":\"meter\"}");
+    if (code == 200) {
+      String body = http.getString();
+      ok = true;
+      if (parseMeter(body)) powerNote = "";
+      else if (body.indexOf("\"devices\"") >= 0) { powerCount = 0; powerNote = "Update Shelly Dust & Vacuum: 0.7.3 or newer"; }
+      else { powerCount = 0; powerNote = ""; ok = false; }
+      if (ok) { powerSeen = true; powerOkMs = millis(); powerAbsent = false; }
+    } else if (code == 404) {
+      // The plugin isn't installed or is switched off: no strip.
+      ok = true;
+      powerAbsent = true;
+      powerSeen = false;
+      powerCount = 0;
+      powerNote = "";
+    }
+    http.end();
+  }
+  powerFails = ok ? 0 : powerFails + 1;
+}
+
+// The ncSender address as people type it: "http://192.168.1.20:8090/" becomes
+// host 192.168.1.20 and port 8090.
+void cleanNcHost() {
+  String h = ncHost;
+  h.trim();
+  if (h.startsWith("http://")) h = h.substring(7);
+  else if (h.startsWith("https://")) h = h.substring(8);
+  int slash = h.indexOf('/');
+  if (slash >= 0) h = h.substring(0, slash);
+  int colon = h.indexOf(':');
+  ncPort = NCSENDER_PORT;
+  if (colon >= 0) {
+    int p = h.substring(colon + 1).toInt();
+    if (p > 0 && p < 65536) ncPort = p;
+    h = h.substring(0, colon);
+  }
+  ncHost = h;
+}
+
+bool powerStale() { return powerSeen && millis() - powerOkMs > POWER_STALE_MS; }
+
+// Why the dust extractor and pump can't be shown, or "" when they can (or when
+// there is nothing to say). Written as "what: detail" so it can be split.
+String powerProblem() {
+  if (ncHost.length() == 0 || !powerAsked) return "";
+  if (powerAbsent) return millis() < POWER_ABSENT_SHOWN_MS ? String("Shelly Dust & Vacuum: not in ncSender") : String("");
+  if (powerStale() || (!powerSeen && powerFails >= 2)) return String("No reply from ncSender: ") + ncHost + (ncPort != NCSENDER_PORT ? String(":") + ncPort : String(""));
+  if (powerNote.length()) return powerNote;
+  if (powerSeen && powerCount == 0) return "Shelly Dust & Vacuum: no Shelly address set";
+  return "";
+}
+
+const char* powerName(const char* key) {
+  if (!strcmp(key, "dust")) return "Dust";
+  if (!strcmp(key, "pump")) return "Pump";
+  if (!strcmp(key, "mist")) return "Mist";
+  if (!strcmp(key, "air"))  return "Air";
+  return key;
+}
+
+// What the strip shows, so the screen is drawn again only when it changes.
+String powerKey() {
+  String k = powerProblem();
+  if (k.length()) return k;
+  if (!powerSeen) return "";
+  for (int i = 0; i < powerCount; i++) {
+    const PowerDevice& d = power[i];
+    k += String(d.key) + d.on + d.reach + (d.busy ? "b" : "") + d.load + (d.hasAmps ? String(d.amps, 1) : String("-")) + (d.hasLimit ? String(d.limit, 1) : String("-")) + ";";
+  }
+  return k;
 }
 
 // ---------- drawing ----------
@@ -849,6 +1021,91 @@ void drawClockUpright(Zone z) {
   label(line, 72, 960, &fonts::DejaVu24, muted, middle_left);
 }
 
+// ---------- the dust extractor and vacuum pump strip ----------
+
+// The page is drawn whole, then made smaller into this one, with the strip under it.
+LGFX_Sprite framed(&lcd);
+
+// Height of the strip at the bottom; 0 when there is nothing to show.
+int stripHeight() {
+  if (ncHost.length() == 0) return 0;
+  String problem = powerProblem();
+  if (problem.length()) {
+    canvas.setFont(&fonts::DejaVu24);
+    return canvas.textWidth(problem) > W - 60 ? 92 : 60;     // two lines when it doesn't fit
+  }
+  if (!powerSeen || powerCount == 0) return 0;
+  return portrait() && powerCount > 1 ? 120 : 64;
+}
+
+// One device: a dot, its name, and what it does, with a thin bar for the load.
+void drawPowerCell(LGFX_Sprite& c, const PowerDevice& d, int x, int y, int w, int h) {
+  uint16_t fg = rgb(242, 245, 248), muted = rgb(154, 167, 179);
+  uint16_t green = rgb(63, 185, 80), amber = rgb(245, 184, 61), red = rgb(229, 72, 77), grey = rgb(96, 108, 120);
+  uint16_t dot;
+  String value;
+  if (d.reach == 0)      { dot = red;   value = "no reply"; }
+  else if (d.busy)       { dot = amber; value = "..."; }
+  else if (d.on == 1)    { dot = d.load == 2 ? red : (d.load == 1 ? amber : green);
+                           value = d.hasAmps ? String(d.amps, 1) + " A" : String("On"); }
+  else if (d.on == 0)    { dot = grey;  value = "Off"; }
+  else                   { dot = grey;  value = "--"; }
+  int cy = y + h / 2 - 3;
+  c.fillCircle(x + 22, cy, 12, dot);
+  c.setTextDatum(middle_left);
+  c.setFont(&fonts::DejaVu24);
+  c.setTextColor(muted);
+  c.drawString(powerName(d.key), x + 46, cy);
+  c.setFont(&fonts::FreeSansBold18pt7b);
+  c.setTextColor(d.on == 1 && d.load == 2 ? red : (d.on == 1 && d.load == 1 ? amber : fg));
+  c.setTextDatum(middle_right);
+  c.drawString(value, x + w - 14, cy);
+  // The load bar: how much of the relay's limit is used.
+  if (d.on == 1 && d.hasAmps && d.hasLimit) {
+    float f = d.amps / d.limit;
+    if (f > 1) f = 1;
+    int bw = w - 60, bx = x + 46, by = y + h - 10;
+    c.fillRoundRect(bx, by, bw, 5, 2, rgb(44, 56, 68));
+    c.fillRoundRect(bx, by, (int)(bw * f) > 4 ? (int)(bw * f) : 4, 5, 2, dot);
+  }
+}
+
+// The strip across the bottom: the two devices side by side (above each other
+// on an upright screen), or one line when the plugin can't be read.
+void drawStrip(LGFX_Sprite& c, int y, int h) {
+  uint16_t bg = rgb(28, 38, 48), muted = rgb(154, 167, 179);
+  c.fillRect(0, y, W, h, bg);
+  c.drawFastHLine(0, y, W, rgb(44, 56, 68));
+  String problem = powerProblem();
+  if (problem.length()) {
+    c.fillCircle(24, y + h / 2, 9, rgb(245, 184, 61));
+    c.setFont(&fonts::DejaVu24);
+    c.setTextDatum(middle_left);
+    c.setTextColor(muted);
+    int cut = problem.indexOf(": ");
+    if (c.textWidth(problem) > W - 60 && cut > 0) {
+      c.drawString(problem.substring(0, cut + 1), 46, y + h / 2 - 16);
+      c.drawString(problem.substring(cut + 2), 46, y + h / 2 + 16);
+    } else {
+      c.drawString(problem, 46, y + h / 2);
+    }
+    return;
+  }
+  if (portrait()) {
+    int rowH = h / (powerCount > 1 ? 2 : 1);
+    for (int i = 0; i < powerCount; i++) {
+      if (i > 0) c.drawFastHLine(16, y + i * rowH, W - 32, rgb(44, 56, 68));
+      drawPowerCell(c, power[i], 8, y + 1 + i * rowH, W - 16, rowH);
+    }
+  } else {
+    int cellW = (W - 16) / (powerCount > 1 ? 2 : 1);
+    for (int i = 0; i < powerCount; i++) {
+      if (i > 0) c.drawFastVLine(8 + i * cellW, y + 10, h - 20, rgb(44, 56, 68));
+      drawPowerCell(c, power[i], 8 + i * cellW, y + 1, cellW, h - 1);
+    }
+  }
+}
+
 // Turns the picture and makes the drawing area fit the new shape.
 // Returns false when there is no memory for it.
 bool applyRotation(int r, bool save) {
@@ -858,6 +1115,7 @@ bool applyRotation(int r, bool save) {
   int w = lcd.width(), h = lcd.height();
   if (w != W || h != H || canvas.getBuffer() == nullptr) {
     canvas.deleteSprite();
+    framed.deleteSprite();
     W = w; H = h;
     if (!canvas.createSprite(W, H)) return false;
   }
@@ -871,7 +1129,8 @@ void draw(bool force) {
   bool clock = clockMode();
   bool known;
   String key = String(clock ? "C" : "G") + view + "|" + (int)z + "|" + numberText(z) + "|" + lastError + "|" +
-               (clock ? clockText(known) + dateText() : String("")) + "|" + String(GREEN_AT, 1) + String(YELLOW_AT, 1) + "|" + climateText();
+               (clock ? clockText(known) + dateText() : String("")) + "|" + String(GREEN_AT, 1) + String(YELLOW_AT, 1) + "|" + climateText() +
+               "|" + powerKey();
   if (!force && key == lastDrawn) return;
   lastDrawn = key;
   if (portrait()) {
@@ -889,6 +1148,26 @@ void draw(bool force) {
     case 2:  drawBar(z);    break;
     case 3:  drawBlock(z);  break;
     default: drawDial(z);   break;
+  }
+  // With the strip, the whole page is shown a little smaller above it, so
+  // nothing on it is covered; the sides take the page's own background.
+  int strip = stripHeight();
+  if (strip > 0) {
+    if (framed.getBuffer() == nullptr) {
+      framed.setColorDepth(16);
+      framed.setPsram(true);
+      framed.createSprite(W, H);
+    }
+    if (framed.getBuffer() != nullptr) {
+      float zoom = (float)(H - strip) / H;
+      framed.fillSprite(canvas.readPixel(1, H - 2));
+      canvas.pushRotateZoomWithAA(&framed, W / 2.0f, (H - strip) / 2.0f, 0, zoom, zoom);
+      drawStrip(framed, H - strip, strip);
+      framed.pushSprite(0, 0);
+      return;
+    }
+    // No memory for the second picture: the strip goes over the bottom of the page.
+    drawStrip(canvas, H - strip, strip);
   }
   canvas.pushSprite(0, 0);
 }
@@ -1176,6 +1455,7 @@ void setup() {
   gaugeHost = typedIn ? String(GAUGE_HOST) : prefs.getString("gauge", "");
   if (gaugeHost.length() == 0) gaugeHost = GAUGE_HOST;
   ncHost    = NCSENDER_HOST[0] ? String(NCSENDER_HOST) : prefs.getString("ncsender", "");
+  cleanNcHost();
   timeZone  = typedIn ? String(TIME_ZONE) : prefs.getString("tz", "");
   if (timeZone.length() == 0) timeZone = TIME_ZONE;
   useFahrenheit = FAHRENHEIT || (!typedIn && prefs.getBool("fahrenheit", false));
@@ -1231,6 +1511,7 @@ void loop() {
   if (now - lastPollMs >= POLL_MS) {
     lastPollMs = now;
     pollGauge();
+    pollPower(now);
     climateStep();
     draw(false);
   }

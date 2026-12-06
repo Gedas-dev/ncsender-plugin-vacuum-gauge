@@ -124,7 +124,7 @@
       <label for="nc-host">ncSender computer address <span class="opt">(optional, but needed for the dust extractor and vacuum pump)</span></label>
       <input id="nc-host" type="text" maxlength="63" placeholder="192.168.1.20" autocomplete="off" autocapitalize="none" spellcheck="false">
       <small>The IP address of the computer that runs ncSender. It is the address you open ncSender with in a browser, without <b>http://</b> and without <b>:8090</b>: for <b>http://192.168.1.20:8090</b> type <b>192.168.1.20</b>. A pasted address is tidied for you.<br>
-      With it, the display uses the same green and red levels as the ncSender plugin, and the CoreS3 Lite shows the dust extractor and vacuum pump from the Shelly Dust &amp; Vacuum plugin (0.7.3 or newer) in a strip at the bottom. Give that computer a fixed address in your router, so it doesn't change.</small>
+      With it, the display uses the same green and red levels as the ncSender plugin, and the CoreS3 Lite (1.12 or newer) and the Waveshare 5B (1.11 or newer) show the dust extractor and vacuum pump from the Shelly Dust &amp; Vacuum plugin (0.7.3 or newer) in a strip at the bottom. Give that computer a fixed address in your router, so it doesn't change.</small>
     </div>
     <div class="field" data-for="display">
       <label for="units">Temperature</label>
@@ -249,13 +249,13 @@
     </div>
   </details>
   <details>
-    <summary>Dust extractor and vacuum pump on the CoreS3 Lite</summary>
+    <summary>Dust extractor and vacuum pump on the displays</summary>
     <div class="inner">
-      <p>The CoreS3 Lite can show the dust extractor and vacuum pump from the <b>Shelly Dust &amp; Vacuum</b> plugin in a strip at the bottom: on or off, and the amps when the Shelly measures them. It only shows them; it never switches anything.</p>
+      <p>The CoreS3 Lite and the Waveshare 5B can show the dust extractor and vacuum pump from the <b>Shelly Dust &amp; Vacuum</b> plugin in a strip at the bottom: on or off, and the amps when the Shelly measures them. On the Waveshare the page above is drawn a little smaller to make room. The display only shows them; it never switches anything.</p>
       <ol>
         <li>In ncSender, update <b>Shelly Dust &amp; Vacuum</b> to 0.7.3 or newer (Settings &rarr; Plugins).</li>
         <li>Find the ncSender computer's address. In a browser it is in the address bar when you open ncSender, for example <code>http://192.168.1.20:8090</code>: the address is <code>192.168.1.20</code>. With the ncSender app, look it up on that computer: on a Mac in System Settings &rarr; Wi-Fi (or Network) &rarr; Details, on Windows by typing <code>ipconfig</code> in a Command Prompt (the IPv4 Address).</li>
-        <li>Here, choose <b>Display: M5Stack CoreS3 Lite</b>, fill in the WiFi and the gauge address, and type that address in <b>ncSender computer address</b>.</li>
+        <li>Here, choose <b>Display: M5Stack CoreS3 Lite</b> or <b>Display: Waveshare ESP32-S3-Touch-LCD-5B</b>, fill in the WiFi and the gauge address, and type that address in <b>ncSender computer address</b>. A display that already has the ncSender address only needs the update from ncSender's Devices page.</li>
         <li>Plug in the display with a USB-C cable, press <b>Connect</b>, pick the display, then press <b>Flash firmware</b>. Use Chrome or Edge on a computer.</li>
       </ol>
       <p>If the strip shows a message instead:</p>
@@ -265,7 +265,7 @@
         <tr><td><b>Shelly Dust &amp; Vacuum: not in ncSender</b></td><td>The plugin is not installed or is switched off. Shown for two minutes after start-up, then the strip goes away.</td></tr>
         <tr><td><b>No Shelly address set</b></td><td>The plugin has no Shelly address for any device yet. Set one in its window.</td></tr>
       </table>
-      <p>No strip at all: the ncSender address is empty, or the display still has the firmware from before 1.12.</p>
+      <p>No strip at all: the ncSender address is empty, or the display still has older firmware (CoreS3 before 1.12, Waveshare before 1.11).</p>
     </div>
   </details>
   <details>
