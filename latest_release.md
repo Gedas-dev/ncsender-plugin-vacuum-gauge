@@ -1,5 +1,4 @@
 ## What's Changed
 
-### New Features
-- **Amps in the window and on the mini gauge**: the plugin window and the pinned mini gauge now show the dust extractor and vacuum pump from the Shelly Dust & Vacuum plugin (0.7.3 or newer), with on or off, the amps, and a bar that turns orange near the relay's limit and red when over. They only show them, they never switch anything. This has only been tested in simulation so far.
-- **Amps on the Waveshare display**: the Waveshare 5B display (firmware 1.11) shows the same along the bottom, like the CoreS3 Lite. Update it from the Devices page. This has only been tested in simulation so far.
+### Improvements
+- **One button size**: the Close button and the buttons on the Devices page are now the same size as every other button, and all buttons have the same size as in the Shelly Dust & Vacuum plugin. Close stays at the top right.

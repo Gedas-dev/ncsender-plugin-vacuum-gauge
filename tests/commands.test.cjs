@@ -942,6 +942,16 @@ test('window and pinned mini gauge: both show the dust extractor and pump amps, 
   }
 });
 
+test('Close is at the top right and the same size as every other button, as in every plugin', () => {
+  const page = require('fs').readFileSync(require('path').join(__dirname, '..', 'plugin', 'config.html'), 'utf8');
+  const style = page.slice(page.indexOf('<style>'), page.indexOf('</style>'));
+  assert.ok(/<div class="vg-head">[\s\S]*?<button class="vg-btn[^"]*" id="vg-close" type="button">Close<\/button>\s*<\/div>/.test(page), 'Close is the last thing in the top bar');
+  assert.strictEqual((page.match(/id="vg-close"/g) || []).length, 1);
+  assert.ok(!/vg-close[^{}]*\{[^}]*(min-height|padding|font-size|height|width)\s*:/.test(style), 'Close has the standard button size');
+  assert.ok(!/\.vg-btn[^{}]*\{[^}]*min-height\s*:/.test(style), 'no button is made taller than the others');
+  assert.ok(/\n  \.vg-btn \{ padding: 10px 16px;[^}]*font-size: \.92rem;/.test(style), 'the standard button, the same as in Shelly Dust & Vacuum');
+});
+
 test('flasher: every firmware file the list names is there, and the WiFi update size and MD5 match it', () => {
   const fs2 = require('fs'), path2 = require('path'), crypto = require('crypto');
   const root = path2.join(__dirname, '..', 'docs', 'flasher');
