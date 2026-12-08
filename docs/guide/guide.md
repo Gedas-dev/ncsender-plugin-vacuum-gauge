@@ -110,7 +110,7 @@ If something is wrong, the strip says what: **No reply from ncSender** (wrong ad
 - This is an operator aid, not a safety device.
 - Feed hold stops the movement, but **the spindle keeps turning**.
 - "Pause + park Z" needs parking enabled in the controller (`$41`).
-- "Stop job + raise Z" needs a homed machine. Z is never moved down.
+- "Stop job + raise Z" needs a homed machine. If the machine is not homed, the job is stopped and the spindle switched off, but Z is not moved. Z is never moved down.
 - Try the pause and stop actions in air first: no bit, and Z well above the table.
 - Needs ncSender 2.0.225 or newer (ncSender Pro 2.0.316 or newer).
 

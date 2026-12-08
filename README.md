@@ -1,6 +1,6 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.11.5** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · **[Setup and use guide (PDF)](docs/Vacuum-Gauge-Guide.pdf)** · [Build guide: parts and tubing (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)
+**Version 1.11.6** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · **[Setup and use guide (PDF)](docs/Vacuum-Gauge-Guide.pdf)** · [Build guide: parts and tubing (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)
 
 A WiFi vacuum gauge for a CNC vacuum table, shown inside [ncSender](https://github.com/siganberg/ncSender).
 

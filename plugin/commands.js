@@ -478,6 +478,27 @@ function vgSafeZNow(now) {
   return sz.value;
 }
 
+// Asks ncSender whether the machine is homed (its own server state; the
+// state handed to plugins does not carry it). Read only.
+var VG_HOMED_WAIT_MS = 4000;
+function vgAskHomed(seq, now) {
+  seq.homedAsked = now;
+  seq.homedDone = false;
+  seq.homed = null;
+  var sent = false;
+  try {
+    if (pluginContext.http && VG.port) {
+      sent = pluginContext.http.request({ url: 'http://127.0.0.1:' + VG.port + '/api/server-state', method: 'GET', timeoutMs: 3000 }, function (res) {
+        var h = null;
+        try { if (res && res.ok) h = JSON.parse(res.body).machineState.homed; } catch (e) { h = null; }
+        seq.homed = h === true ? true : h === false ? false : null;
+        seq.homedDone = true;
+      }) !== false;
+    }
+  } catch (e2) { sent = false; }
+  if (!sent) seq.homedDone = true;
+}
+
 function vgFinishStop(now, outcome, liftedMm) {
   var seq = VG.seq;
   VG.seq = null;
@@ -493,6 +514,8 @@ function vgFinishStop(now, outcome, liftedMm) {
     msg = 'The vacuum dropped below the minimum, so the job was stopped and the spindle was switched off. Z was not moved: it is already at or above the Safe Z height.';
   } else if (outcome === 'nolift') {
     msg = 'The vacuum dropped below the minimum, so the job was stopped and the spindle was switched off. Z was not raised: the machine is at the top of its travel, is not homed, or the raise distance is set to 0.';
+  } else if (outcome === 'nothome') {
+    msg = 'The vacuum dropped below the minimum, so the job was stopped and the spindle was switched off. Z was not raised: the machine is not homed, so its Z position is not known. Home the machine before the next job.';
   } else if (outcome === 'newjob') {
     msg = 'The vacuum dropped below the minimum and the job was stopped. A job was started again before Z could be raised, so Z was not moved.';
   } else if (outcome === 'alarm') {
@@ -526,6 +549,13 @@ function vgStopStep(now) {
     // Spindle off first; the raise follows on the next tick so the two
     // commands cannot overtake each other.
     if (!seq.m5Sent) { seq.m5Sent = true; pluginContext.sendCommand('M5', 'M5 (Spindle off - vacuum lost)'); return; }
+    // Z is only raised on a homed machine: without homing the machine
+    // position is a guess. ncSender is asked now, after the stop, so the
+    // answer is fresh. Only a clear "not homed" holds the raise back; an
+    // older ncSender that does not say goes on as before.
+    if (!seq.homedAsked) { vgAskHomed(seq, now); return; }
+    if (!seq.homedDone && now - seq.homedAsked < VG_HOMED_WAIT_MS) return;
+    if (seq.homed === false) { vgFinishStop(now, 'nothome', 0); return; }
     var z = state && state.mpos ? state.mpos.z : null;
     var safeZ = vgSafeZNow(now);
     if (safeZ !== null && typeof z === 'number' && isFinite(z)) {

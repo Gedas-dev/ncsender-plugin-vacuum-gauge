@@ -11,7 +11,9 @@ function world(opt) {
     state: { machineStatus: 'Run', mpos: { z: -40 }, line: 12, jobStatus: 'running' }, p41: 1 };
   const pc = {
     setInterval() {},
-    http: { request(o, cb) { cb(o.url.indexOf('safeZHeight') >= 0 ? w.safeZ : { ok: true, status: 200, body: '{"inHg":-20,"volts":1}' }); return true; } },
+    http: { request(o, cb) {
+      if (o.url.indexOf('/api/server-state') >= 0) { w.homedAsked = (w.homedAsked || 0) + 1; w.homedUrl = o.url; if (w.homed === 'throw') throw new Error('x'); if (w.homed === 'silent') return false; if (w.homed !== 'quiet') cb(w.homed === undefined ? { ok: true, status: 200, body: '{"machineState":{}}' } : w.homed === 'fail' ? { ok: false, status: 500, body: '' } : { ok: true, status: 200, body: JSON.stringify({ machineState: { homed: w.homed } }) }); return true; }
+      cb(o.url.indexOf('safeZHeight') >= 0 ? w.safeZ : { ok: true, status: 200, body: '{"inHg":-20,"volts":1}' }); return true; } },
     sendCommand(c) { w.sent.push(c); }, stopJob() { w.stops++; w.sent.push('STOPJOB'); },
     showNotice(title, msg, details) { w.notices.push({ title, msg, details }); },
     getServerState() { return w.state; }, getFirmwareSetting(n) { return n === 41 ? w.p41 : null; }
@@ -426,6 +428,31 @@ test('stop mode: Safe Z unreadable falls back to the fixed distance, below the t
   eq(w.sent, ['STOPJOB', 'M5', '$J=G53 G21 G90 Z-25 F1500']);
   const top = world(); top.safeZ = { ok: false, status: 500, body: '' }; top.state.mpos.z = -6; top.cfg(Object.assign({ guardMode: 'stop', liftMm: 50 }, BASE)); top.run('vgSafeZStep(1e9)'); top.vacuum(-3, 3000); top.finishStop();
   eq(top.sent, ['STOPJOB', 'M5', '$J=G53 G21 G90 Z-1 F1500'], 'clamped 1 mm below the top');
+});
+test('stop mode: a machine that is not homed is stopped but Z is never raised (Safe Z and fixed distance)', () => {
+  for (const raiseTo of ['safez', 'distance']) {
+    const w = world(); w.homed = false; w.cfg(Object.assign({ guardMode: 'stop', raiseTo, liftMm: 10 }, BASE)); w.run('vgSafeZStep(1e9)'); w.vacuum(-3, 3000); w.finishStop();
+    eq(w.sent, ['STOPJOB', 'M5'], raiseTo + ': no move'); eq(w.homedAsked, 1, 'asked once');
+    ok(/127\.0\.0\.1:8090\/api\/server-state$/.test(w.homedUrl), 'asks ncSender itself: ' + w.homedUrl);
+    eq(w.notices.length, 1); ok(/not homed/.test(w.notices[0].msg) && !/Z was raised/.test(w.notices[0].msg), 'says why: ' + w.notices[0].msg);
+    eq(w.run('VG.lastStop.outcome'), 'nothome'); eq(w.run('VG.seq'), null);
+  }
+});
+test('stop mode: homed machine is raised; an ncSender that does not say, fails or never answers raises as before', () => {
+  for (const h of [true, undefined, 'fail', 'silent', 'quiet', 'throw', 'yes', 0, null]) {
+    const w = world(); w.homed = h; w.cfg(Object.assign({ guardMode: 'stop' }, BASE)); w.run('vgSafeZStep(1e9)'); w.vacuum(-3, 3000); w.finishStop();
+    eq(w.sent, ['STOPJOB', 'M5', '$J=G53 G21 G90 Z-5 F1500'], 'homed ' + String(h)); eq(w.homedAsked, 1, 'asked once');
+  }
+});
+test('stop mode: the homed question is asked only after the stop and the M5, and a new job still blocks the raise', () => {
+  const w = world(); w.homed = 'quiet'; w.cfg(Object.assign({ guardMode: 'stop' }, BASE)); w.run('vgSafeZStep(1e9)'); w.vacuum(-3, 3000);
+  eq(w.homedAsked, undefined, 'not asked while the job runs');
+  w.state.machineStatus = 'Idle'; w.state.jobStatus = 'idle';
+  for (let i = 0; i < 16; i++) { w.t += 250; w.run('if (VG.seq) vgStopStep(' + w.t + ')'); }
+  eq(w.sent, ['STOPJOB', 'M5'], 'waits for the answer'); eq(w.homedAsked, 1);
+  w.state.jobStatus = 'running'; w.state.machineStatus = 'Run';
+  for (let i = 0; i < 40; i++) { w.t += 250; w.run('if (VG.seq) vgStopStep(' + w.t + ')'); }
+  eq(w.sent, ['STOPJOB', 'M5'], 'nothing goes into the new job'); eq(w.run('VG.lastStop.outcome'), 'newjob');
 });
 test('stop mode with "Fixed distance": uses the distance even when Safe Z is known', () => {
   const w = world(); w.cfg(Object.assign({ guardMode: 'stop', raiseTo: 'distance', liftMm: 10 }, BASE)); w.run('vgSafeZStep(1e9)'); w.vacuum(-3, 3000); w.finishStop();
@@ -989,6 +1016,11 @@ test('window: anything marked hidden stays hidden (the Devices arrow showed with
   ok(/id="vg-pages-pill" hidden/.test(markup), 'the Devices arrow starts hidden, inside the window');
   const before = WINDOW.slice(0, WINDOW.indexOf('<div class="vg-root" id="vg-root">'));
   ok(!/<[a-z][^>]*\shidden[\s>]/.test(before.replace(/<style>[\s\S]*?<\/style>/g, '')), 'no hidden element outside the window root');
+});
+
+test('window: the gauge address in the connection box is shown as text, never as markup', () => {
+  ok(WINDOW.indexOf("'<br>Gauge IP: <b>' + fwEsc(d.ip) + '</b>'") > 0, 'd.ip goes through fwEsc');
+  ok(!/\+ d\.ip \+/.test(WINDOW), 'no raw d.ip in markup');
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + (passed + failed) + ' tests');

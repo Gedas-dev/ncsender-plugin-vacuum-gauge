@@ -986,7 +986,7 @@
       'Dropouts: <b>' + d.dropouts + '</b>' + (d.lastDropAgoSec !== null ? ', last ' + dur(d.lastDropAgoSec) + ' ago' + (d.lastDropSec ? ' for ' + d.lastDropSec + ' s' : '') : '') + '<br>' +
       'Gauge restarts: <b>' + d.restarts + '</b>' + (d.gaugeUptimeSec !== null ? ', running ' + dur(d.gaugeUptimeSec) : '') + '<br>' +
       'WiFi: <b>' + wifi + '</b>' + (d.minRssi !== null && d.minRssi !== d.rssi ? ', lowest ' + d.minRssi : '');
-    if (d.ip) html += '<br>Gauge IP: <b>' + d.ip + '</b>' + (/\.local/i.test(String(cfg.device)) ? ' (used directly)' : '');
+    if (d.ip) html += '<br>Gauge IP: <b>' + fwEsc(d.ip) + '</b>' + (/\.local/i.test(String(cfg.device)) ? ' (used directly)' : '');
     var hint = '';
     if (d.restarts > 0) hint = 'The gauge is restarting. Its 5 V supply is probably too weak: try a USB power adapter.';
     else if (d.minRssi !== null && d.minRssi < -75) hint = 'The WiFi signal at the gauge is weak. Move the gauge or the access point closer.';
