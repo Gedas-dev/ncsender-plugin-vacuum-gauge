@@ -4,7 +4,7 @@
 
 A WiFi vacuum gauge for a CNC vacuum table, shown inside [ncSender](https://github.com/siganberg/ncSender).
 
-![Animation of the Vacuum Gauge window: the full cycle with the pump off, then the pump started and a job running](docs/window-animation.gif)
+![The Vacuum Gauge window: the live gauge, starting the pump, the vacuum check stopping a job, the mini gauge, finding the gauge, and the Devices page with a firmware update](docs/window-animation.gif)
 
 ## What it does
 
