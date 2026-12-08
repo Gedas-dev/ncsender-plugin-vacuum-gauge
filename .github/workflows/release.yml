@@ -63,6 +63,7 @@ jobs:
           cp firmware/VacGauge/VacGauge.ino dist/
           cp firmware/VacDisplay/VacDisplay.ino dist/
           cp docs/Vacuum-Gauge-Install-Guide.pdf dist/
+          cp docs/Vacuum-Gauge-Guide.pdf dist/
           ls -lh dist/
 
       - name: Create or update release
