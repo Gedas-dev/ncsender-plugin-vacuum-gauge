@@ -4,4 +4,3 @@
 • Amps only show with a Shelly relay that measures current
 • Needs the Shelly Dust & Vacuum plugin 0.7.3 or newer. It only shows them; it never switches anything
 • Update the Waveshare display from the plugin's Devices page
-Tested in simulation so far. Reports welcome.
