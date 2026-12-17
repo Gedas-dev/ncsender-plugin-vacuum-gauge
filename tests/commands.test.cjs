@@ -1272,5 +1272,12 @@ int main() {
   }
 });
 
+test('release: a push never replaces the files of a version that is already published', () => {
+  const w = require('fs').readFileSync(require('path').join(__dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const step = w.slice(w.indexOf('- name: Create or update release'), w.indexOf('- name: Announce on Discord'));
+  const want = [/REBUILD: \$\{\{ github\.event_name == 'workflow_dispatch' && !inputs\.announce \}\}/, /if \[ "\$REBUILD" = "true" \]; then\s+gh release upload "\$TAG" dist\/\* --clobber/];
+  if (!want.every((re) => re.test(step)) || step.split('--clobber').length !== 2) throw new Error('only Run workflow may build a published version again');
+});
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + (passed + failed) + ' tests');
 process.exit(failed ? 1 : 0);
