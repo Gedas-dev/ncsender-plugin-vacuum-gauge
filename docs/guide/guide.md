@@ -20,6 +20,7 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 - **Dust extractor and pump amps** in the window and on the pinned mini gauge, when the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin (0.7.3 or newer) has them set up: on or off, the amps, and a bar up to the relay's limit that turns orange when close and red when over. The shop displays show the same.
 - **Dial direction:** green on the left as standard, or turned round.
 - **Displays** (optional) show the vacuum anywhere in the shop.
+- **Loose sensor:** when the gauge gets no signal from its sensor, the window, the mini gauge, the displays and a notice during a job say so. The vacuum is not being watched then, and the job goes on. Needs gauge firmware 1.12 or newer on an ATOM Lite.
 - **Firmware updates over WiFi:** after the first USB flash, the gauge and the shop displays update from the plugin window. No cable, no flasher.
 - **Update the plugin from its window:** when a new version is out, the window says so and **Update now** installs it. Your settings are kept.
 
@@ -49,7 +50,7 @@ A WiFi vacuum gauge for a CNC vacuum table. An M5Stack ATOM Lite reads a pressur
 
 - **Find** asks every address of your home network for the gauge, a few seconds in all, and lists what it finds, with the vacuum it reads or a note that its sensor is not connected. **Use** puts the address in; then press **Save**. Nothing on the gauge is changed.
 - **When the gauge doesn't answer** the window shows the steps: power and WiFi (with a link to the web flasher), Find, Save.
-- **Status line:** next to the name at the top, one line says if the gauge is connected, or what needs attention first (no reply, vacuum below the minimum, a job being stopped, a firmware update). Click it to go there.
+- **Status line:** next to the name at the top, one line says if the gauge is connected, or what needs attention first (no reply, sensor not connected, vacuum below the minimum, a job being stopped, a firmware update). Click it to go there.
 
 ## Update the plugin from its window
 
@@ -90,7 +91,7 @@ An **M5Stack CoreS3 Lite** or a **Waveshare ESP32-S3-Touch-LCD-5B** (5 inch) sho
 To set it up:
 
 1. In ncSender, update **Shelly Dust & Vacuum** to 0.7.3 or newer.
-2. Find the ncSender computer's IP address. It's in the browser's address bar when you open ncSender: for `http://192.168.1.20:8090` it is `192.168.1.20`. With the ncSender app, look it up on that computer (Mac: System Settings → Wi-Fi → Details; Windows: `ipconfig`).
+2. Find the ncSender computer's IP address. It's in the browser's address bar when you open ncSender: for `http://192.168.1.20:8090` it is `192.168.1.20`. With the ncSender app, look it up on that computer (Mac: System Settings → Wi-Fi → Details; Windows: `ipconfig`). If your ncSender uses another port than 8090, type it too: `192.168.1.20:8091`.
 3. In the [web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/), choose your display, fill in the WiFi and gauge address, and type that IP in **ncSender computer address**. Flash with Chrome or Edge over USB-C. A display that already has the ncSender address set (for the green and red levels) only needs the update from the **Devices** page.
 
 If something is wrong, the strip says what: **No reply from ncSender** (wrong address, or ncSender not running), **Update Shelly Dust & Vacuum** (plugin older than 0.7.3), **not in ncSender** (plugin not installed; shown for two minutes after start-up) or **no Shelly address set**. No strip at all means the ncSender address is empty.
@@ -108,6 +109,8 @@ If something is wrong, the strip says what: **No reply from ncSender** (wrong ad
 ## Safety notes
 
 - This is an operator aid, not a safety device.
+- **After you plug in or change the sensor,** check it: with the pump on, pull the sensor's plug from the gauge. Within about 5 seconds the window must say that the sensor is not connected.
+- On an ATOM Lite or another ESP32 board, a vacuum stronger than about 28 inHg can't be told from a missing sensor and also shows as not connected. A vacuum table rarely gets there.
 - Feed hold stops the movement, but **the spindle keeps turning**.
 - "Pause + park Z" needs parking enabled in the controller (`$41`).
 - "Stop job + raise Z" needs a homed machine. If the machine is not homed, the job is stopped and the spindle switched off, but Z is not moved. Z is never moved down.

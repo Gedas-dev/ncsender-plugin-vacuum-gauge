@@ -23,6 +23,10 @@ var VG = {
   inHg: null,
   volts: null,
   lastOkAt: 0,
+  seenAt: 0,         // last answer of any kind, also "sensor not connected"
+  noSensor: false,
+  misses: 0,         // questions in a row without a reading
+  zero: { state: 'none', error: null },
   lastError: 'No reading yet',
   lastPollAt: 0,
   busy: false,
@@ -208,7 +212,11 @@ function vgPoll(now) {
     VG.lastError = 'This ncSender version cannot poll the gauge in the background';
     return;
   }
-  if (VG.busy && now - VG.busySince < 5000) return;
+  if (VG.busy) {
+    if (now - VG.busySince < 5000) return;
+    VG.busy = false;
+    VG.misses++;       // it never came back
+  }
   if (now - VG.lastPollAt < cfg.pollMs) return;
   var target = vgTarget();
   if (!target) { VG.lastError = 'Gauge address is not valid'; return; }
@@ -220,6 +228,9 @@ function vgPoll(now) {
     function (res) {
       VG.busy = false;
       var d = VG.diag;
+      VG.misses++;
+      if (vgNoSensor(res)) return;
+      VG.noSensor = false;
       if (!res || !res.ok) {
         VG.lastError = res && res.error ? String(res.error)
           : 'Gauge answered HTTP ' + (res ? res.status : '?');
@@ -238,6 +249,8 @@ function vgPoll(now) {
         if (r.rssi !== null) { d.rssi = r.rssi; if (d.minRssi === null || r.rssi < d.minRssi) d.minRssi = r.rssi; }
         if (!d.online && d.lastDropAt) d.lastDropMs = t - d.lastDropAt;
         d.online = true;
+        VG.misses = 0;
+        VG.seenAt = t;
         VG.inHg = r.inHg;
         VG.volts = r.volts;
         VG.lastOkAt = t;
@@ -255,9 +268,51 @@ function vgPoll(now) {
       } catch (e) {
         VG.lastError = 'Unexpected reply from the gauge';
         d.failedPolls++;
+        // Another device can have the gauge's old address by now.
+        vgIpFailed(target);
       }
     });
   if (!started) { VG.busy = false; VG.lastError = 'Gauge address is not valid'; }
+}
+
+// The gauge answers, but has no signal from its sensor. That is not a lost
+// connection and never a reading. Gauge 1.12 and newer also say who they are,
+// so they can still be updated.
+function vgNoSensor(res) {
+  if (!res || res.status !== 503 || typeof res.body !== 'string') return false;
+  var j = null;
+  try { j = JSON.parse(res.body); } catch (e) { return false; }
+  if (!j || j.error !== 'sensor not connected') return false;
+  var t = Date.now(), d = VG.diag;
+  VG.noSensor = true;
+  VG.lastError = 'The sensor is not connected';
+  VG.seenAt = t;
+  VG.ipFailSince = 0;
+  if (!d.online && d.lastDropAt) d.lastDropMs = t - d.lastDropAt;
+  d.online = true;
+  if (typeof j.uptimeSec === 'number') {
+    if (d.uptimeSec !== null && j.uptimeSec + 5 < d.uptimeSec) { d.restarts++; d.lastRestartAt = t; }
+    d.uptimeSec = j.uptimeSec;
+  }
+  if (typeof j.rssi === 'number') d.rssi = j.rssi;
+  var ip = vgPrivateIp(j.ip);
+  if (ip) VG.ip = ip;
+  if (j.kind === 'gauge' && typeof j.fw === 'string') {
+    VG.gaugeFw = j.fw.substring(0, 12);
+    VG.gaugeOta = j.ota === 1 || j.ota === true;
+    VG.gaugeChip = typeof j.chip === 'string' && /^esp32[a-z0-9]{0,4}$/.test(j.chip) ? j.chip : null;
+    VG.displays = typeof j.displays === 'number' && j.displays > 0 ? Math.min(99, Math.floor(j.displays)) : 0;
+    VG.displaysAt = t;
+    VG.displaysKnown = typeof j.displays === 'number';
+    VG.screens = vgScreens(j.screens);
+    VG.screensAt = t;
+  }
+  return true;
+}
+// Answering now, with or without a sensor.
+function vgAlive(now) {
+  var at = Math.max(VG.lastOkAt, VG.seenAt);
+  return at > 0 && now - at <= VG_STALE_MS;
 }
 
 function vgFmt(v) {
@@ -271,6 +326,7 @@ function vgFmt(v) {
 // this script cannot see it, so there the check follows the setting alone.
 // With "displayCheck" on, a shop display that is switched on counts like a
 // pinned gauge: the gauge reports how many displays are reading it.
+var VG_MISSES = 4;                 // questions in a row without a reading before a notice says so
 var VG_AUTO_GRACE_MS = 6000;       // time for the pump to pull down after the job starts, before the notice
 var VG_DISPLAY_KEEP_MS = 30000;   // a display seen this recently still counts (covers a short WiFi gap)
 function vgDisplaysOn(now) {
@@ -314,7 +370,16 @@ function vgMachine(now) {
 function vgGuard(now) {
   var cfg = VG.cfg;
   if (!cfg || !pluginContext.http) return;
-  if (!vgGuardOn()) { VG.weakSince = 0; VG.actedThisEpisode = false; VG.offlineNoticed = false; VG.prevJob = ''; return; }
+  if (!vgGuardOn()) {
+    // The last shop display going off ends the check in the middle of a job.
+    if (VG.guardWasOn && VG.prevJob === 'running' && cfg.guardMode !== 'off') {
+      pluginContext.showNotice('Vacuum check is off now',
+        'No shop display is on and the mini gauge is not pinned, so the rest of this job runs without the vacuum check. Pin the mini gauge or switch a display on to check again.', {});
+    }
+    VG.guardWasOn = false;
+    VG.weakSince = 0; VG.actedThisEpisode = false; VG.offlineNoticed = false; VG.prevJob = ''; return;
+  }
+  VG.guardWasOn = true;
   var state = pluginContext.getServerState();
   var job = state && state.jobStatus ? String(state.jobStatus) : '';
   var running = job === 'running';
@@ -345,7 +410,7 @@ function vgGuard(now) {
         au.armed = true;
       } else {
         VG.weakSince = 0;
-        if (!au.noticed && now - au.startAt >= VG_AUTO_GRACE_MS) {
+        if (!au.noticed && now - au.startAt >= VG_AUTO_GRACE_MS && (fresh || VG.misses >= VG_MISSES)) {
           au.noticed = true;
           pluginContext.showNotice('Vacuum check is off for this job',
             fresh
@@ -361,10 +426,12 @@ function vgGuard(now) {
   if (!fresh) {
     // A lost WiFi link is not lost vacuum: say so, never hold for it.
     VG.weakSince = 0;
-    if (!VG.offlineNoticed && now - VG.lastOkAt > 8000) {
+    // Only after the gauge was really asked a few times: right after a start,
+    // or after ncSender was busy for a while, an old reading says nothing.
+    if (!VG.offlineNoticed && VG.misses >= VG_MISSES && now - VG.lastOkAt > 8000) {
       VG.offlineNoticed = true;
-      pluginContext.showNotice('Vacuum gauge offline',
-        'No reading from the vacuum gauge. The job is still running and the vacuum is not being watched.',
+      pluginContext.showNotice(VG.noSensor ? 'Vacuum sensor not connected' : 'Vacuum gauge offline',
+        (VG.noSensor ? 'The vacuum gauge gets no signal from its sensor.' : 'No reading from the vacuum gauge.') + ' The job is still running and the vacuum is not being watched.',
         { 'Gauge': cfg.device, 'Problem': VG.lastError || 'No reply' });
     }
     return;
@@ -622,10 +689,10 @@ function vgOverlaySummary(now) {
 // Count each time the reading goes from live to lost.
 function vgDiagStep(now) {
   var d = VG.diag;
-  if (d.online && VG.lastOkAt > 0 && now - VG.lastOkAt > VG_STALE_MS) {
+  if (d.online && Math.max(VG.lastOkAt, VG.seenAt) > 0 && !vgAlive(now) && VG.misses > 0) {
     d.online = false;
     d.dropouts++;
-    d.lastDropAt = VG.lastOkAt;
+    d.lastDropAt = Math.max(VG.lastOkAt, VG.seenAt);
     d.lastDropMs = 0;
     d.lastDropError = VG.lastError;
   }
@@ -718,8 +785,7 @@ function vgFwFetchList(now) {
 // Every device that can be seen now, and what can be done with it.
 function vgFwDevices(now) {
   var out = [];
-  var fresh = VG.lastOkAt > 0 && now - VG.lastOkAt <= VG_STALE_MS;
-  if (fresh || (VG.fw.job && VG.fw.job.id === 'gauge')) {
+  if (vgAlive(now) || (VG.fw.job && VG.fw.job.id === 'gauge')) {
     out.push({ id: 'gauge', kind: 'gauge', ip: VG.ip, fw: VG.gaugeFw, chip: VG.gaugeChip ? VG_FW_CHIPS[VG.gaugeChip] || null : null, ota: VG.gaugeOta });
   }
   var screens = now - VG.screensAt <= 20000 ? VG.screens : [];
@@ -835,7 +901,7 @@ function vgFwStep(now) {
   var fin = function (ok, error) { VG.fw.last = { id: job.id, kind: job.kind, ip: job.ip, ok: ok, error: error || null, to: job.to }; VG.fw.job = null; };
   if (job.state === 'restarting') {
     var fw = null;
-    if (job.id === 'gauge') fw = VG.lastOkAt > job.at && now - VG.lastOkAt <= VG_STALE_MS ? VG.gaugeFw : null;
+    if (job.id === 'gauge') fw = Math.max(VG.lastOkAt, VG.seenAt) > job.at && vgAlive(now) ? VG.gaugeFw : null;
     else for (var i = 0; i < VG.screens.length; i++) if ('screen:' + VG.screens[i].ip === job.id && now - VG.screensAt <= 20000) fw = VG.screens[i].fw;
     if (fw && fw === job.to) { fin(true); return; }
     if (now > job.backBy) fin(false, fw ? 'It restarted with version ' + fw + ', not ' + job.to : 'It did not come back after the update. Check that it is switched on.');
@@ -929,8 +995,64 @@ function vgScanStatus() {
   return { prefix: vgScan.prefix, running: vgScan.running, done: vgScan.done, total: vgScan.prefix ? 254 : 0, found: vgScan.found, error: vgScan.error };
 }
 
+// ---------- what a running job needs, kept over a restart of this script ----------
+//
+// ncSender starts this script anew each time a setting is saved, also in the
+// middle of a job. Without this, a stop on its way would lose its M5 and its Z
+// raise, and "Vacuum jobs only" would forget that the job has vacuum. It is
+// written only when something in it changes, so a few times per job.
+var VG_KEEP = { text: null, loaded: false };
+var VG_KEEP_SEQ_MS = VG_STOP_TIMEOUT_MS + 10000;
+
+function vgStorage() {
+  var s = pluginContext.storage;
+  return s && typeof s.get === 'function' && typeof s.set === 'function' ? s : null;
+}
+function vgJobNow() {
+  var st = pluginContext.getServerState();
+  var job = st && st.jobStatus ? String(st.jobStatus) : '';
+  return job === 'running' || job === 'paused' ? job : '';
+}
+function vgRestore(now) {
+  VG_KEEP.loaded = true;
+  var st = vgStorage();
+  if (!st) return;
+  var k = st.get();
+  if (!k || typeof k !== 'object' || k.v !== 1) return;
+  VG_KEEP.text = JSON.stringify(k);
+  if (typeof k.ip === 'string' && k.device === (VG.cfg ? VG.cfg.device : '')) VG.ip = vgPrivateIp(k.ip);
+  var s = k.seq;
+  if (s && typeof s.startedAt === 'number' && now >= s.startedAt && now - s.startedAt < VG_KEEP_SEQ_MS) {
+    VG.seq = { startedAt: s.startedAt, idleSince: 0, line: typeof s.line === 'number' ? s.line : 0,
+      details: s.details && typeof s.details === 'object' ? s.details : {}, m5Sent: s.m5Sent === true, jobEnded: s.jobEnded === true };
+    VG.lastAction = 'stop';
+    VG.lastActionAt = s.startedAt;
+  }
+  // The rest belongs to the job that was on: only while one still is.
+  if (!k.job || !vgJobNow()) return;
+  VG.prevJob = k.job === 'paused' ? 'paused' : 'running';
+  VG.actedThisEpisode = k.acted === true;
+  VG.offlineNoticed = k.offline === true;
+  var a = k.auto;
+  if (a && typeof a.startAt === 'number' && a.startAt > 0 && a.startAt <= now) VG.auto = { startAt: a.startAt, armed: a.armed === true, noticed: a.noticed === true };
+}
+function vgKeep() {
+  var st = vgStorage();
+  if (!st) return;
+  var s = VG.seq, job = vgJobNow();
+  var k = { v: 1, device: VG.cfg ? VG.cfg.device : '', ip: VG.ip,
+    job: job && VG.prevJob ? VG.prevJob : '', acted: VG.actedThisEpisode, offline: VG.offlineNoticed,
+    auto: job ? { startAt: VG.auto.startAt, armed: VG.auto.armed, noticed: VG.auto.noticed } : null,
+    seq: s ? { startedAt: s.startedAt, line: s.line, details: s.details, m5Sent: !!s.m5Sent, jobEnded: !!s.jobEnded } : null };
+  var text = JSON.stringify(k);
+  if (text === VG_KEEP.text) return;
+  VG_KEEP.text = text;
+  st.set(k);
+}
+
 function vgTick() {
   var now = Date.now();
+  if (!VG_KEEP.loaded) { try { vgRestore(now); } catch (e10) { VG.guardError = String(e10 && e10.message ? e10.message : e10); } }
   try { vgPoll(now); } catch (e) { VG.busy = false; VG.lastError = String(e && e.message ? e.message : e); }
   try { vgGuard(now); } catch (e2) { VG.guardError = String(e2 && e2.message ? e2.message : e2); }
   try { vgStopStep(now); } catch (e3) { VG.seq = null; VG.guardError = String(e3 && e3.message ? e3.message : e3); }
@@ -939,6 +1061,7 @@ function vgTick() {
   try { vgFwStep(now); } catch (e8) { VG.fw.job = null; VG.guardError = String(e8 && e8.message ? e8.message : e8); }
   try { vgDiagStep(now); } catch (e6) { VG.guardError = String(e6 && e6.message ? e6.message : e6); }
   try { vgPanelApply(); } catch (e5) { VG.guardError = String(e5 && e5.message ? e5.message : e5); }
+  try { vgKeep(); } catch (e11) { VG.guardError = String(e11 && e11.message ? e11.message : e11); }
   try { vgOverlaySummary(now); } catch (e4) { VG.guardError = String(e4 && e4.message ? e4.message : e4); }
 }
 
@@ -953,14 +1076,20 @@ function onRequest(payload) {
     if (!pluginContext.http) return { ok: false, error: 'Not available on this ncSender version' };
     var target = vgTarget();
     if (!target) return { ok: false, error: 'Gauge address is not valid' };
-    var asked = false;
+    var asked = false, zero = VG.zero = { state: 'asking', error: null };
     try {
       asked = pluginContext.http.request({ url: target.origin + '/api/zero', method: 'POST', timeoutMs: 3000 }, function (res) {
-        VG.lastZero = res && res.ok ? 'ok' : 'failed';
+        // The gauge refuses when the pump is on, and says why.
+        var why = null;
+        try { why = res && res.body ? JSON.parse(res.body).error : null; } catch (ej) { why = null; }
+        zero.state = res && res.ok ? 'ok' : 'failed';
+        zero.error = zero.state === 'ok' ? null : typeof why === 'string' && why ? why.substring(0, 120) : 'No reply from the gauge';
       }) !== false;
     } catch (ez) { asked = false; }
-    return asked ? { ok: true } : { ok: false, error: 'Could not reach the gauge' };
+    if (!asked) { zero.state = 'failed'; zero.error = 'Could not reach the gauge'; }
+    return asked ? { ok: true, zero: { state: zero.state, error: zero.error } } : { ok: false, error: 'Could not reach the gauge' };
   }
+  if (action === 'zerostatus') return { ok: true, zero: { state: VG.zero.state, error: VG.zero.error } };
   if (action === 'scan' || action === 'scanstatus') {
     if (action === 'scan') vgScanStart(payload.network, now);
     return { scan: vgScanStatus() };
@@ -980,6 +1109,7 @@ function onRequest(payload) {
       // For the Devices page: what the gauge itself reports.
       gauge: {
         ok: VG.lastOkAt > 0 && now - VG.lastOkAt <= VG_STALE_MS,
+        noSensor: VG.noSensor && vgAlive(now),
         ip: VG.ip || null,
         address: VG.cfg ? VG.cfg.device : null,
         inHg: VG.lastOkAt > 0 && now - VG.lastOkAt <= VG_STALE_MS ? VG.inHg : null,
@@ -994,6 +1124,7 @@ function onRequest(payload) {
   var fresh = VG.lastOkAt > 0 && now - VG.lastOkAt <= VG_STALE_MS;
   return {
     ok: fresh,
+    noSensor: !fresh && VG.noSensor && vgAlive(now),
     serverPolling: !!pluginContext.http,
     overlay: !!pluginContext.overlay,
     diag: {

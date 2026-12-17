@@ -381,7 +381,7 @@ test('auto: a pause does not forget that the job had vacuum', () => {
 });
 test('auto: no gauge reading at the start means unchecked, and says so', () => {
   const w = world(); w.cfg(Object.assign({ guardMode: 'stop' }, AUTO));
-  for (let t = 0; t <= 20000; t += 250) w.run('VG.inHg=-1; VG.lastOkAt=' + 1e9 + '; vgGuard(' + (1e9 + 9000 + t) + ')');
+  for (let t = 0; t <= 20000; t += 250) w.run('VG.misses=4; VG.inHg=-1; VG.lastOkAt=' + 1e9 + '; vgGuard(' + (1e9 + 9000 + t) + ')');
   eq(w.sent, []); eq(w.notices.length, 1); ok(/no reading/.test(w.notices[0].msg));
 });
 test('auto: mode off and no job still do nothing', () => {
@@ -406,7 +406,7 @@ test('the gauge reply sets the display count; old gauge firmware gives none', ()
 });
 test('gauge offline is reported and never holds or stops the job', () => {
   const w = world(); w.cfg(Object.assign({ guardMode: 'stop' }, BASE));
-  for (let t = 0; t <= 20000; t += 250) w.run('VG.inHg=-1; VG.lastOkAt=' + 1e9 + '; vgGuard(' + (1e9 + 4000 + t) + ')');
+  for (let t = 0; t <= 20000; t += 250) w.run('VG.misses=4; VG.inHg=-1; VG.lastOkAt=' + 1e9 + '; vgGuard(' + (1e9 + 4000 + t) + ')');
   eq(w.sent, []); eq(w.notices.length, 1); eq(w.notices[0].title, 'Vacuum gauge offline');
 });
 test('park mode: sends the safety-door command once, not when already holding', () => {
@@ -1021,6 +1021,255 @@ test('window: anything marked hidden stays hidden (the Devices arrow showed with
 test('window: the gauge address in the connection box is shown as text, never as markup', () => {
   ok(WINDOW.indexOf("'<br>Gauge IP: <b>' + fwEsc(d.ip) + '</b>'") > 0, 'd.ip goes through fwEsc');
   ok(!/\+ d\.ip \+/.test(WINDOW), 'no raw d.ip in markup');
+});
+
+// ---------- 1.12.0 ----------
+// ncSender as it behaves when a setting is saved: a new engine, the old timers
+// and answers gone, the private storage kept. Answers come back later.
+function reloadWorld(cfg, o) {
+  const w = Object.assign({ now: 1e9, sent: [], notices: [], stored: null, writes: 0, storage: true, q: [], reply: () => body({ inHg: -20, displays: 0 }),
+    state: { machineStatus: 'Idle', jobStatus: 'idle', mpos: { x: -100, z: -40 }, line: 12 } }, o);
+  w.load = (c) => {
+    w.q = [];
+    const pc = { setInterval(f) { w.tick = f; }, sendCommand(x) { w.sent.push(x); }, stopJob() { w.sent.push('STOPJOB'); },
+      showNotice(title, msg) { w.notices.push(title + ' | ' + msg); }, getServerState: () => w.state, getFirmwareSetting: () => 1, overlay: { set() {}, show() {}, hide() {} },
+      http: { request(q, cb) { w.q.push([q, cb]); return true; } } };
+    if (w.storage) pc.storage = { get: () => (w.stored === null ? null : JSON.parse(w.stored)), set: (v) => { w.stored = JSON.stringify(v); w.writes++; return true; } };
+    const ctx = vm.createContext({ pluginContext: pc, Date: { now: () => w.now } });
+    vm.runInContext(SRC, ctx);
+    w.run = (code) => vm.runInContext(code, ctx);
+    w.ask = (p2) => { ctx.__p = p2; return JSON.parse(w.run('JSON.stringify(onRequest(__p))')); };
+    ctx.__c = Object.assign({ device: '192.168.1.50', minVac: -10, guardDelaySec: 2, guardMode: 'stop', checkWhen: 'pinned' }, cfg, c); w.run('buildInitialConfig(__c)');
+  };
+  w.answer = () => { const q = w.q; w.q = []; for (const [rq, cb] of q) cb(/safeZHeight/.test(rq.url) ? body({ value: -5 }) : /server-state/.test(rq.url) ? body({ machineState: { homed: true } }) : w.reply(rq)); };
+  w.pass = (ms) => { for (let t = 0; t < ms; t += 250) { w.now += 250; w.tick(); w.answer(); } };
+  w.load();
+  return w;
+}
+const job = (w, jobStatus, machineStatus) => { w.state.jobStatus = jobStatus; w.state.machineStatus = machineStatus || 'Run'; };
+const weak = () => body({ inHg: -2.5 });
+
+test('a setting saved during the stop does not lose the M5 or the Z raise', () => {
+  for (const at of [0, 1000, 2500, 3250, 3500]) {
+    const w = reloadWorld();
+    w.pass(2000); job(w, 'running'); w.pass(5000);
+    w.reply = weak; w.pass(3000);
+    eq(w.sent, ['STOPJOB']);
+    job(w, 'stopped', 'Idle'); w.pass(at);
+    w.load({ miniStyle: 'dial' });
+    w.pass(20000);
+    eq(w.sent.filter((c, i, l) => l.indexOf(c) === i), ['STOPJOB', 'M5', '$J=G53 G21 G90 Z-5 F1500'], 'saved ' + at + ' ms after the stop');
+    eq(w.sent.filter((c) => c === 'STOPJOB' || c[0] === '$').length, 2, 'one stop and one raise');
+    eq(w.notices.length, 1, 'one notice');
+  }
+});
+
+test('a setting saved just after the stop was sent sends no second stop', () => {
+  const w = reloadWorld();
+  w.pass(2000); job(w, 'running'); w.pass(5000);
+  w.reply = weak; w.pass(3000);
+  w.load(); w.pass(4000);                                            // the job still counts as running
+  eq(w.sent, ['STOPJOB']);
+});
+
+test('a save does not repeat a warning, and unpinning on purpose is not a surprise', () => {
+  const w = reloadWorld({ guardMode: 'warn' });
+  w.pass(2000); job(w, 'running'); w.pass(3000); w.reply = weak; w.pass(5000);
+  eq(w.notices.length, 1); w.load({ miniStyle: 'bar' }); w.pass(10000); eq(w.notices.length, 1, 'told once');
+  const u = reloadWorld(); u.pass(2000); job(u, 'running'); u.pass(3000); u.load({ pinned: false }); u.pass(5000);
+  eq(u.notices, []);
+});
+
+test('a stop from before a restart is not picked up later, nor over a new job', () => {
+  const w = reloadWorld();
+  w.pass(2000); job(w, 'running'); w.pass(5000); w.reply = weak; w.pass(3000);
+  job(w, 'stopped', 'Idle'); w.pass(250);
+  const kept = w.stored;
+  w.now += 60000; w.load(); w.pass(10000);
+  eq(w.sent, ['STOPJOB'], 'a minute later nothing is sent any more');
+  eq(w.notices, [], 'nor told');
+  const n = reloadWorld({}, { stored: kept, now: 1e9 + 11000 });
+  n.run('0'); job(n, 'running'); n.pass(10000);
+  eq(n.sent.filter((c) => c !== 'STOPJOB'), [], 'never M5 or a move into a job that runs');
+  ok(/started again/.test(n.notices[0]), 'the old stop is over at once');
+});
+
+test('"Vacuum jobs only": a setting saved as the vacuum goes does not switch the check off', () => {
+  for (const mode of ['stop', 'hold']) {
+    const w = reloadWorld({ checkWhen: 'auto', guardMode: mode });
+    w.pass(1000); job(w, 'running'); w.pass(60000);
+    w.reply = weak; w.pass(1000);
+    w.load({ miniStyle: 'dial' });
+    w.pass(4000);
+    eq(w.sent[0], mode === 'stop' ? 'STOPJOB' : '!');
+    ok(!w.notices.some((n) => /check is off/.test(n)), w.notices.join());
+  }
+});
+
+test('what was kept ends with the job: the next clamp job is not checked', () => {
+  const w = reloadWorld({ checkWhen: 'auto' });
+  w.pass(1000); job(w, 'running'); w.pass(20000);
+  job(w, 'idle', 'Idle'); w.pass(1000); w.load();
+  w.reply = () => body({ inHg: 0 }); w.pass(3000);
+  job(w, 'running'); w.pass(3000); w.load(); w.pass(20000);
+  eq(w.sent, []);
+  eq(w.notices.filter((n) => /check is off for this job/.test(n)).length, 1, 'told once, also over a save');
+  // ncSender stopped in the middle of a vacuum job and started again.
+  const k = reloadWorld({ checkWhen: 'auto' });
+  k.pass(1000); job(k, 'running'); k.pass(20000);
+  job(k, null, 'Idle'); k.load(); k.reply = () => body({ inHg: 0 }); k.pass(1000);
+  job(k, 'running'); k.pass(20000);
+  eq(k.sent, []);
+});
+
+test('the private storage is written a few times per job, and is not needed', () => {
+  const w = reloadWorld({ checkWhen: 'auto' });
+  w.pass(5000); job(w, 'running'); w.pass(3600000); job(w, 'idle', 'Idle'); w.pass(60000);
+  ok(w.writes > 0 && w.writes < 12, w.writes + ' writes in an hour');
+  for (const bad of ['5', '"x"', '[]', '{"v":1,"seq":5,"auto":7,"job":{}}', '{"v":1,"seq":{"startedAt":"x"}}', '{"v":2}', '{"v":1,"job":"running","auto":{"startAt":1e99,"armed":true}}']) {
+    const b = reloadWorld({ checkWhen: 'auto' }, { stored: bad }); b.reply = () => body({ inHg: 0 }); job(b, 'running'); b.pass(20000); eq(b.sent, [], bad); eq(b.run('VG.guardError || null'), null, bad);
+  }
+  const none = reloadWorld({}, { storage: false });
+  none.pass(1000); job(none, 'running'); none.pass(3000); none.reply = weak; none.pass(3000); eq(none.sent, ['STOPJOB']);
+});
+
+test('no false "gauge offline": after a save, and after ncSender was busy', () => {
+  const w = reloadWorld();
+  w.pass(2000); job(w, 'running'); w.pass(20000);
+  w.load(); w.pass(5000); eq(w.notices, [], 'after a save');
+  w.now += 30000; w.pass(5000); eq(w.notices, [], 'after 30 s without a turn');
+  eq(w.ask({ action: 'status' }).diag.dropouts, 0, 'nor counted as a dropout');
+  w.reply = () => ({ ok: false, status: 0, error: 'timeout' }); w.pass(20000);
+  eq(w.notices.length, 1, 'a gauge that is really gone is told, once');
+  ok(/^Vacuum gauge offline/.test(w.notices[0]));
+  const h = reloadWorld(); h.pass(2000); job(h, 'running'); h.pass(3000); h.answer = () => { h.q = []; }; h.pass(60000);
+  eq(h.notices.length, 1, 'also when no answer comes at all');
+});
+
+test('a gauge without a sensor: said as such, never a reading, still listed and updatable', () => {
+  const w = reloadWorld();
+  w.pass(2000); job(w, 'running'); w.pass(3000);
+  w.reply = () => ({ ok: false, status: 503, body: JSON.stringify({ error: 'sensor not connected', rssi: -60, uptimeSec: 99999, ip: '192.168.1.50', fw: '1.12', chip: 'esp32', kind: 'gauge', ota: 1, raw: 0, displays: 1, screens: [{ ip: '192.168.1.60', kind: 'cores3', fw: '1.15' }] }) });
+  w.pass(20000);
+  eq(w.sent, [], 'nothing is sent');
+  eq(w.notices.length, 1); ok(/^Vacuum sensor not connected/.test(w.notices[0]) && /not being watched/.test(w.notices[0]), w.notices[0]);
+  const s = w.ask({ action: 'status' });
+  eq([s.ok, s.noSensor, s.inHg, s.error, s.diag.dropouts, s.guard.displays], [false, true, null, 'The sensor is not connected', 0, 1]);
+  const d = w.ask({ action: 'updates' });
+  eq(d.devices.map((x) => [x.id, x.fw, x.chip, x.ota]), [['gauge', '1.12', 'ESP32', true], ['screen:192.168.1.60', '1.15', 'ESP32-S3', true]]);
+  eq(d.gauge.noSensor, true);
+  w.reply = () => body({ inHg: -20 }); w.pass(2000);
+  eq([w.ask({}).ok, w.ask({}).noSensor], [true, false], 'back as soon as there is a signal');
+  w.reply = () => ({ ok: false, status: 503, body: '{"error":"sensor not connected"}' }); w.pass(5000);
+  eq(w.ask({}).noSensor, true, 'the short answer of older firmware');
+});
+
+test('zero: the window hears what the gauge answered', () => {
+  const w = reloadWorld(); w.pass(1000);
+  const zero = (r) => { w.q = []; const a = w.ask({ action: 'zero' }); const [, cb] = w.q.pop(); const mid = w.ask({ action: 'zerostatus' }).zero; cb(r); return [a.ok, mid.state, w.ask({ action: 'zerostatus' }).zero]; };
+  eq(zero(body({ ok: true })), [true, 'asking', { state: 'ok', error: null }]);
+  eq(zero({ ok: false, status: 409, body: '{"ok":false,"error":"reading is not near zero - turn the pump off and open the hose"}' })[2], { state: 'failed', error: 'reading is not near zero - turn the pump off and open the hose' });
+  for (const r of [null, { ok: false }, { ok: false, body: '<html>' }, { ok: false, body: 'null' }]) eq(zero(r)[2], { state: 'failed', error: 'No reply from the gauge' });
+});
+
+test('a gauge that moved is found again, whatever answers at its old address', () => {
+  for (const old of [{ ok: false, status: 404, body: '' }, body('<html>router</html>'), body({ hello: 1 }), { ok: false, status: 0, error: 'refused' }]) {
+    const w = reloadWorld({ device: 'vac-gauge.local' });
+    w.reply = () => body({ inHg: -20, ip: '192.168.1.50' }); w.pass(2000);
+    w.reply = (q) => (q.url.indexOf('//192.168.1.50') >= 0 ? old : body({ inHg: -19, ip: '192.168.1.77' }));
+    w.pass(15000);
+    eq([w.run('VG.ip'), w.ask({}).inHg], ['192.168.1.77', -19], JSON.stringify(old));
+  }
+});
+
+test('the last shop display going off during a job is told', () => {
+  const w = reloadWorld({ pinned: false, checkWhen: 'display' });
+  w.reply = () => body({ inHg: -20, displays: 1 }); w.pass(2000); job(w, 'running'); w.pass(5000);
+  w.reply = () => body({ inHg: -20, displays: 0 }); w.pass(5000);
+  eq(w.notices.filter((n) => /check is off now/.test(n)).length, 1);
+  const c = reloadWorld({ pinned: false, checkWhen: 'display' }); c.pass(2000); job(c, 'running'); c.pass(60000);
+  eq(c.notices, [], 'never on: nothing to tell');
+});
+
+test('window: choosing a style or a size never pins the mini gauge', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'plugin', 'config.html'), 'utf8');
+  const saves = html.match(/savePanel\(\{[^}]*\}/g);
+  eq(saves.filter((x) => /pinned/.test(x)), ['savePanel({ pinned: pin }'], 'only the pin button');
+});
+
+test('mini gauge: an old reading is not shown as live when ncSender stops answering', () => {
+  const src = /<script>([\s\S]*)<\/script>/.exec(fs.readFileSync(path.join(__dirname, '..', 'plugin', 'overlay.html'), 'utf8'))[1].replace('__SERVER_PORT__', '8090');
+  const els = {}, el = (id) => els[id] || (els[id] = { style: { setProperty() {} }, addEventListener() {}, setAttribute() {}, textContent: '', innerHTML: '' });
+  let now = 1e9, iv = null, hang = false;
+  // A fetch that calls back at once keeps this test in one go.
+  const soon = (v) => ({ then(f) { let r; try { r = f(v); } catch (e) { return soon(undefined); } return r && r.then ? r : soon(r); }, catch() { return this; } });
+  const never = { then() { return never; }, catch() { return never; } };
+  const ctx = vm.createContext({ document: { getElementById: el }, location: { hostname: 'x', protocol: 'http:', port: '8090' }, window: {}, Date: { now: () => now }, setInterval(f) { iv = f; }, fetch: () => (hang ? never : soon({ ok: true, status: 200, json: () => soon({ ok: true, inHg: -20, cfg: { greenAt: -15, yellowAt: -8, miniStyle: 'number', miniSize: 230 } }) })) });
+  vm.runInContext(src, ctx);
+  const go = (ms) => { for (let t = 0; t < ms; t += 500) { now += 500; iv(); } };
+  go(2000); eq([els.lab.textContent, els.num.textContent], ['HOLDING', '-20.0']);
+  hang = true; go(6000); ok(els.lab.textContent !== 'HOLDING' && els.num.textContent === '--.-', els.lab.textContent + ' ' + els.num.textContent);
+  hang = false; go(5000); eq(els.lab.textContent, 'HOLDING', 'and it comes back');
+});
+
+test('flasher: an ncSender address may have a port, the gauge address may not', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'docs', 'flasher', 'settings-block.js'), 'utf8').replace(/^export /gm, '');
+  const ctx = vm.createContext({ TextEncoder }); vm.runInContext(src, ctx);
+  const c = (nc, gauge) => { ctx.a = [nc, gauge || '192.168.1.50']; return vm.runInContext("checkDisplaySettings('wifi', 'password', cleanHostText(a[1]), cleanHostText(a[0]))", ctx); };
+  for (const good of ['', 'http://192.168.1.20:8090/', '192.168.1.20', 'http://192.168.1.20:8091/', 'cnc.local:80', '192.168.1.20:65535']) eq(c(good), '', good);
+  for (const bad of ['192.168.1.20:0', '192.168.1.20:65536', '192.168.1.20:', '192.168.1.20:80:80', ':8091', '192.168.1.300:8091', 'a b:80']) ok(c(bad), bad + ' is refused');
+  ok(/not valid/.test(c('', '192.168.1.50:81')));
+});
+
+// The gauge's own sensor code, compiled and run on this computer.
+test('gauge firmware: a dead or loose sensor signal is never a reading, on any chip', () => {
+  const ino = fs.readFileSync(path.join(__dirname, '..', 'firmware', 'VacGauge', 'VacGauge.ino'), 'utf8');
+  const cut = (a, b) => { const i = ino.indexOf(a), j = ino.indexOf(b, i); ok(i >= 0 && j > i, 'found in the firmware: ' + a); return ino.slice(i, j); };
+  const code = cut('// Tube Pressure Unit: 0.1 V', 'WebServer server') + cut('float zeroOffsetKpa', 'unsigned long lastSampleMs') + cut('const float RAW_DEAD_BELOW', 'void addCors()');
+  const cpp = `#include <initializer_list>
+#include <cstdint>
+#include <cstdio>
+int pinSensor = 32, chip = 0; double pinVolts = 0; unsigned noise = 1;
+// The pin as a circuit: the sensor behind its own resistance (or nothing, floating at pinVolts) and the chip's 45 kOhm resistors.
+typedef int gpio_num_t; enum { GPIO_FLOATING, GPIO_PULLUP_ONLY, GPIO_PULLDOWN_ONLY }; int pull = GPIO_FLOATING; bool loose = false, noPulls = false; double ohms = 1000;
+void gpio_set_pull_mode(gpio_num_t, int m) { pull = noPulls ? GPIO_FLOATING : m; } void delayMicroseconds(int) {}
+double at() { if (pull == GPIO_FLOATING) return pinVolts; double to = pull == GPIO_PULLUP_ONLY ? 3.3 : 0; return loose ? to : (pinVolts * 45000 + to * ohms) / (45000 + ohms); }
+// chip 0: ESP32 with Vref calibration, 1: ESP32 with two-point calibration (ESP-IDF's own sums), 2: the straight-line chips (S2, S3, C3, C6)
+static double gain() { return chip == 2 ? 3100.0 / 4095 : (chip == 0 ? (uint32_t)(1100ull * 196602 / 4096) : 48390u) / 65536.0; }
+static int offs() { return chip == 2 ? 0 : chip == 0 ? 142 : 100; }
+uint16_t analogRead(int) { double r = (at() * 1000 - offs()) / gain(); noise = noise * 1103515245u + 12345u; r += (r > 3 ? (int)((noise >> 16) % 5) - 2 : 0); return r < 0 ? 0 : r > 4095 ? 4095 : (uint16_t)(r + .5); }
+uint32_t analogReadMilliVolts(int p) { return (uint32_t)(analogRead(p) * gain() + offs() + .5); }
+${code}
+void hold(double v, int n) { pinVolts = v; for (int i = 0; i < n; i++) { if (i % 20 == 0) checkLoose(); sampleSensor(); } }
+int main() {
+  for (chip = 0; chip < 3; chip++) {
+    haveSample = false; deadSamples = 0;
+    hold(0, 40); printf("%d dead %d\\n", chip, sensorPresent());
+    hold(1.1, 40); printf("%d air %d %.1f\\n", chip, sensorPresent(), currentInHg());
+    hold(.4227, 200); printf("%d held %d %.1f\\n", chip, sensorPresent(), currentInHg());
+    hold(0, 3); hold(.4227, 5); printf("%d blip %d %.1f\\n", chip, sensorPresent(), currentInHg());
+    float worst = 0; pinVolts = 0; for (int i = 0; i < 40; i++) { sampleSensor(); if (sensorPresent() && currentInHg() < worst) worst = currentInHg(); }
+    printf("%d pulled %d %.1f\\n", chip, sensorPresent(), worst);
+    hold(1.1, 1); printf("%d back %d %.1f\\n", chip, sensorPresent(), currentInHg());
+    for (double v : { .1, .35, .4227, 1.1, 2.0 }) { loose = true; hold(v, 80); if (sensorPresent() || pull != GPIO_FLOATING) printf("%d FLOATING_READS %g\\n", chip, v); loose = false; hold(1.1, 25); if (!sensorPresent()) printf("%d NOT_BACK %g\\n", chip, v); }
+    for (double r : { 0., 1000., 10000., 30000. }) for (double v : { .2, .4227, 1.1, 3.1 }) { ohms = r; hold(v, 100); if (!sensorPresent()) printf("%d FALSE_LOOSE %g %g\\n", chip, r, v); } ohms = 1000;
+    noPulls = true; loose = true; hold(.4227, 80); if (!sensorPresent()) printf("%d NOPULLS\\n", chip); noPulls = loose = false; hold(1.1, 40);
+    hold(.185, 200); printf("%d strong %d %.1f\\n", chip, sensorPresent(), currentInHg());
+  }
+}`;
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'vg-')), run = require('child_process').execFileSync;
+  fs.writeFileSync(path.join(dir, 'a.cpp'), cpp);
+  run('c++', ['-std=c++17', '-o', path.join(dir, 'a'), path.join(dir, 'a.cpp')]);
+  const out = run(path.join(dir, 'a')).toString().trim().split('\n').map((l) => l.split(' '));
+  fs.rmSync(dir, { recursive: true });
+  eq(out.length, 21);
+  const near = (v, want, what) => ok(Math.abs(Number(v) - want) <= 0.4, what + ': ' + v);
+  for (const [c, what, on, v] of out) {
+    eq(on, what === 'dead' || what === 'pulled' ? '0' : '1', 'chip ' + c + ' ' + what);
+    if (what === 'air' || what === 'back') near(v, 0, what);
+    if (what === 'held' || what === 'blip' || what === 'pulled') near(v, -20, what + ' chip ' + c);
+    if (what === 'strong') near(v, -27, what);
+  }
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed, ' + (passed + failed) + ' tests');

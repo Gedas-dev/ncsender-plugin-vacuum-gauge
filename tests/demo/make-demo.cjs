@@ -1,10 +1,10 @@
 // Usage: node tests/demo/make-demo.cjs (needs Chrome, ffmpeg, playwright and the Shelly plugin repository next to this one). Records docs/window-animation.gif for the Vacuum Gauge README: the real window and the real plugin code against a
 // fake gauge, with the real Shelly Dust & Vacuum plugin code (and fake Shellys) behind the pump button.
-const { backend, open, chromium } = require('./lib.cjs');
+const { backend, open, launch } = require('./lib.cjs');
 const shelly = require(process.env.SHELLY_DEMO_LIB || require('path').join(__dirname, '..', '..', '..', 'ncsender-plugin-shelly-dust-vacuum', 'tests', 'demo', 'lib.cjs'));
 const { kit } = require('./kit.cjs');
 (async () => {
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const browser = await launch();
   const be = backend({ sendMs: 3500, restartMs: 4500 });
   be.gauge.screens[1].fw = '1.9';
   be.gauge.inHg = -0.2; be.state.mpos.z = -40;
@@ -30,6 +30,9 @@ const { kit } = require('./kit.cjs');
   be.state.jobStatus = 'idle'; be.state.machineStatus = 'Idle'; be.job = null;
   await k.watch(3.0); await k.hold(2.0);
   be.leak = false; await k.watch(2.5);
+  await k.caption('A sensor that comes loose is told at once');
+  be.noSensor = true; await k.watch(3.5); await k.hold(2.0);
+  be.noSensor = false; await k.watch(3.0);
   await k.caption('Mini gauge for the main screen'); await k.choose('#vg-style', 'dial'); await k.hold(1.6);
   await k.caption('Find the gauge on your network'); await k.click('#vg-find', 0.5); await k.click('#vg-scan', 3.4); await k.hold(1.8);
   await k.caption('Devices: gauge, displays and firmware updates');

@@ -1,10 +1,10 @@
 # Vacuum Gauge for ncSender
 
-**Version 1.11.6** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · **[Setup and use guide (PDF)](docs/Vacuum-Gauge-Guide.pdf)** · [Build guide: parts and tubing (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)
+**Version 1.12.0** · [Download](https://github.com/Gedas-dev/ncsender-plugin-vacuum-gauge/releases/latest) · **[Setup and use guide (PDF)](docs/Vacuum-Gauge-Guide.pdf)** · [Build guide: parts and tubing (PDF)](docs/Vacuum-Gauge-Install-Guide.pdf) · [Web flasher](https://gedas-dev.github.io/ncsender-plugin-vacuum-gauge/flasher/)
 
 A WiFi vacuum gauge for a CNC vacuum table, shown inside [ncSender](https://github.com/siganberg/ncSender).
 
-![The Vacuum Gauge window: the live gauge, starting the pump, the vacuum check stopping a job, the mini gauge, finding the gauge, and the Devices page with a firmware update](docs/window-animation.gif)
+![The Vacuum Gauge window: the live gauge, starting the pump, the vacuum check stopping a job, a sensor that comes loose, the mini gauge, finding the gauge, and the Devices page with a firmware update](docs/window-animation.gif)
 
 ## What it does
 
@@ -12,6 +12,7 @@ A WiFi vacuum gauge for a CNC vacuum table, shown inside [ncSender](https://gith
 - **Watches the vacuum during a job.** If it drops, it can warn you, pause, or stop the job and raise Z.
 - **Starts and stops the vacuum pump**, and shows the dust extractor and pump amps, together with the [Shelly Dust & Vacuum](https://github.com/Gedas-dev/ncsender-plugin-shelly-dust-vacuum) plugin.
 - **Shop displays** (optional) show the vacuum anywhere in the shop.
+- **Says so when the sensor is loose** or the gauge stops answering, instead of showing an old reading.
 - **Looks after the devices:** finds the gauge on the network and updates the gauge and the displays over WiFi.
 
 ## What you need

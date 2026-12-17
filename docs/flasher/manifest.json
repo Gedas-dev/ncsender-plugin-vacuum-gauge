@@ -3,137 +3,137 @@
     {
       "id": "gauge",
       "name": "Vacuum Gauge: M5Stack Atom-Lite",
-      "version": "1.11",
+      "version": "1.12",
       "description": "The gauge itself, with the M5Stack Unit Tube Pressure sensor (also sold as the Tube/Air Pressure Unit, U130). Or another ESP32, S2, S3, C3 or C6 board, picked in the next step. After this first flash it updates over WiFi from the ncSender plugin.",
       "builds": {
         "ESP32": {
           "settingsAddress": 2686976,
           "parts": [
             {
-              "path": "firmware/vacgauge-1.11/ESP32/bootloader.bin",
+              "path": "firmware/vacgauge-1.12/ESP32/bootloader.bin",
               "address": 4096
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32/partitions.bin",
+              "path": "firmware/vacgauge-1.12/ESP32/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32/boot_app0.bin",
+              "path": "firmware/vacgauge-1.12/ESP32/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32/app.bin",
+              "path": "firmware/vacgauge-1.12/ESP32/app.bin",
               "address": 65536
             }
           ],
           "app": {
-            "path": "firmware/vacgauge-1.11/ESP32/app.bin",
-            "size": 1045440,
-            "md5": "b6659600acfc5cd78b07e1a08f70160a"
+            "path": "firmware/vacgauge-1.12/ESP32/app.bin",
+            "size": 1046368,
+            "md5": "ef8180390f175da3a4d7e799811479f1"
           }
         },
         "ESP32-S2": {
           "settingsAddress": 2686976,
           "parts": [
             {
-              "path": "firmware/vacgauge-1.11/ESP32-S2/bootloader.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-S2/bootloader.bin",
               "address": 4096
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32-S2/partitions.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-S2/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32-S2/boot_app0.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-S2/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32-S2/app.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-S2/app.bin",
               "address": 65536
             }
           ],
           "app": {
-            "path": "firmware/vacgauge-1.11/ESP32-S2/app.bin",
-            "size": 974048,
-            "md5": "1fb82ac8924bfecd2eba5820ac703644"
+            "path": "firmware/vacgauge-1.12/ESP32-S2/app.bin",
+            "size": 975008,
+            "md5": "3a8f0107aa395641646eb63786b5c954"
           }
         },
         "ESP32-S3": {
           "settingsAddress": 2686976,
           "parts": [
             {
-              "path": "firmware/vacgauge-1.11/ESP32-S3/bootloader.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-S3/bootloader.bin",
               "address": 0
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32-S3/partitions.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-S3/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32-S3/boot_app0.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-S3/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32-S3/app.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-S3/app.bin",
               "address": 65536
             }
           ],
           "app": {
-            "path": "firmware/vacgauge-1.11/ESP32-S3/app.bin",
-            "size": 1017536,
-            "md5": "47a66ff9101e4bdb95c16c4a441311d0"
+            "path": "firmware/vacgauge-1.12/ESP32-S3/app.bin",
+            "size": 1018416,
+            "md5": "93579ecf0dc7d31b109c9cb168112c26"
           }
         },
         "ESP32-C3": {
           "settingsAddress": 2686976,
           "parts": [
             {
-              "path": "firmware/vacgauge-1.11/ESP32-C3/bootloader.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-C3/bootloader.bin",
               "address": 0
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32-C3/partitions.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-C3/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32-C3/boot_app0.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-C3/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32-C3/app.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-C3/app.bin",
               "address": 65536
             }
           ],
           "app": {
-            "path": "firmware/vacgauge-1.11/ESP32-C3/app.bin",
-            "size": 1123728,
-            "md5": "8ed29464be4c820601fb6bad3763abf1"
+            "path": "firmware/vacgauge-1.12/ESP32-C3/app.bin",
+            "size": 1124640,
+            "md5": "5b61dad8623a23c8e260bd2819ed6935"
           }
         },
         "ESP32-C6": {
           "settingsAddress": 2686976,
           "parts": [
             {
-              "path": "firmware/vacgauge-1.11/ESP32-C6/bootloader.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-C6/bootloader.bin",
               "address": 0
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32-C6/partitions.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-C6/partitions.bin",
               "address": 32768
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32-C6/boot_app0.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-C6/boot_app0.bin",
               "address": 57344
             },
             {
-              "path": "firmware/vacgauge-1.11/ESP32-C6/app.bin",
+              "path": "firmware/vacgauge-1.12/ESP32-C6/app.bin",
               "address": 65536
             }
           ],
           "app": {
-            "path": "firmware/vacgauge-1.11/ESP32-C6/app.bin",
-            "size": 1152784,
-            "md5": "2e037ba44cda8f6a295c50cd30cd2a7a"
+            "path": "firmware/vacgauge-1.12/ESP32-C6/app.bin",
+            "size": 1153712,
+            "md5": "52c6dc59cf37f011028429d510031fe9"
           }
         }
       },

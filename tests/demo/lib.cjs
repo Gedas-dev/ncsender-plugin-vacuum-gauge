@@ -1,6 +1,8 @@
 // The real gauge config.html in a browser, talking to the real commands.js in Node with a fake gauge,
 // fake shop screens and a fake GitHub. Nothing here touches a real machine.
+// PLAYWRIGHT: where Playwright is. Its own Chromium, or else the installed Chrome.
 const { chromium } = require(process.env.PLAYWRIGHT || '/opt/npm-tools/node_modules/playwright');
+const launch = () => chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch({ args: ['--no-sandbox'] }));
 const fs = require('fs'); const vm = require('vm');
 const ROOT = require('path').join(__dirname, '..', '..') + '/';
 const content = () => fs.readFileSync(ROOT + 'plugin/config.html', 'utf8');
@@ -9,7 +11,7 @@ const MANIFEST = fs.readFileSync(ROOT + 'docs/flasher/manifest.json', 'utf8');
 function backend(o) {
   o = o || {};
   const b = { timers: [], sent: [], stops: 0, downloads: [], uploads: [], settings: o.settings || { device: '192.168.1.50' },
-    gauge: { inHg: -21.4, volts: 1.2, uptimeSec: 86400 * 3 + 5000, rssi: -58, fw: '1.10', chip: 'esp32', kind: 'gauge', ota: 1, ip: '192.168.1.50', displays: 2,
+    gauge: { inHg: -21.4, volts: 1.2, uptimeSec: 86400 * 3 + 5000, rssi: -58, fw: '1.11', chip: 'esp32', kind: 'gauge', ota: 1, ip: '192.168.1.50', displays: 2,
       screens: [{ ip: '192.168.1.60', kind: 'cores3', fw: '1.14' }, { ip: '192.168.1.61', kind: 'ws5b', fw: '1.10' }] },
     state: { machineStatus: 'Idle', jobStatus: 'idle', mpos: { x: -200, z: -5 } }, down: 0, sendMs: o.sendMs || 6000, restartMs: o.restartMs || 6000 };
   const pc = {
@@ -17,6 +19,8 @@ function backend(o) {
     http: {
       request(q, cb) { setTimeout(() => {
         if (q.url.indexOf('manifest.json') >= 0) return cb(b.noNet ? { ok: false, status: 0, body: '', error: 'offline' } : { ok: true, status: 200, body: MANIFEST });
+        if (q.url.indexOf('/api/zero') >= 0) return cb(b.zero || { ok: true, status: 200, body: '{"ok":true}' });
+        if (b.noSensor && /\/\/(192\.168\.1\.50|vac-gauge\.local)/.test(q.url)) { const g = Object.assign({ error: 'sensor not connected' }, b.gauge); delete g.inHg; delete g.volts; return cb({ ok: false, status: 503, body: JSON.stringify(g) }); }
         if (q.url.indexOf('safeZHeight') >= 0) return cb({ ok: true, status: 200, body: '{"value":-5}' });
         const host = q.url.replace(/^https?:\/\//, '').replace(/[\/:].*$/, '');
         if (host === '192.168.1.51') return cb({ ok: false, status: 503, body: '{"error":"sensor not connected"}' });
@@ -70,6 +74,7 @@ async function open(browser, w, h, be, touch) {
     const rq = route.request(); const u = new URL(rq.url()); const p = u.pathname;
     if (u.host === 'ncsender.test' && p === '/') return route.fulfill({ contentType: 'text/html', body: HOST });
     let body = {};
+    if (be.hang && p.startsWith('/api/')) return;          // ncSender does not answer at all
     if (p.endsWith('/community.vacuum-gauge/request')) { const req = JSON.parse(rq.postData() || '{}'); if (req.action && req.action !== 'updates') posted.push(req); body = be.request(req); }
     else if (p.endsWith('/community.vacuum-gauge/settings')) { if (rq.method() === 'PUT') { be.settings = JSON.parse(rq.postData()); be.reconfig(); } body = be.settings; }
     else if (p.endsWith('/community.vacuum-gauge/check-update')) { be.checks = (be.checks || 0) + 1; body = be.pluginUpdate || { hasUpdate: false, currentVersion: '1.10.0' }; }
@@ -88,4 +93,4 @@ async function open(browser, w, h, be, touch) {
   await page.waitForTimeout(2500);
   return { page, errors };
 }
-module.exports = { backend, open, chromium, posted };
+module.exports = { backend, open, chromium, launch, posted };

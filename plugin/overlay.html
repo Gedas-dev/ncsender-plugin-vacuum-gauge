@@ -269,15 +269,20 @@
       });
   }
 
+  // A question without an answer is given up after 4 seconds, and a reading
+  // older than 5 seconds is never shown as live.
+  var turn = 0, askedAt = 0, gotAt = Date.now();
   function tick() {
+    var now = Date.now(), mine;
     powerTick();
-    if (busy) return;
-    busy = true;
+    if (now - gotAt > 5000) render({ ok: false, error: 'Cannot reach ncSender' });
+    if (busy && now - askedAt < 4000) return;
+    busy = true; askedAt = now; mine = ++turn;
     fetch(PLUGIN + '/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'status', port: /^\d+$/.test(PORT) ? parseInt(PORT, 10) : undefined }), cache: 'no-store' })
       .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
-      .then(function (r) { fails = 0; render(r); })
-      .catch(function () { fails++; if (fails >= 3) render({ ok: false, error: 'Cannot reach ncSender' }); })
-      .then(function () { busy = false; });
+      .then(function (r) { if (mine !== turn) return; fails = 0; gotAt = Date.now(); render(r); })
+      .catch(function () { if (mine !== turn) return; fails++; if (fails >= 3) render({ ok: false, error: 'Cannot reach ncSender' }); })
+      .then(function () { if (mine === turn) busy = false; });
   }
 
   build('number');

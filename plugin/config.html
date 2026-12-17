@@ -545,7 +545,7 @@
 <script>
 (function () {
   var PLUGIN_ID = 'community.vacuum-gauge';
-  var SERVICE_VERSION = 4;
+  var SERVICE_VERSION = 5;
   var MINI_STYLES = ['number', 'dial', 'bar', 'slim', 'block'];
   var INHG_PER_KPA = 0.2953;
   var DEFAULTS = { device: 'vac-gauge.local', pollMs: 500, greenAt: -15, yellowAt: -8, guardMode: 'warn', minVac: -10, guardDelaySec: 2, raiseTo: 'safez', liftMm: 20, miniStyle: 'number', miniSize: 230 };
@@ -664,15 +664,21 @@
       });
     };
 
+    // A question without an answer is given up after 4 seconds, and a reading
+    // older than 5 seconds is never shown as live.
+    svc.turn = 0; svc.askedAt = 0; svc.gotAt = Date.now();
     svc.tick = function () {
-      if (svc.busy) return;
-      svc.busy = true;
+      var now = Date.now();
+      if (now - svc.gotAt > 5000 && svc.reading && svc.reading.ok) { svc.reading = { ok: false, error: 'Cannot reach ncSender' }; svc.emit(); }
+      if (svc.busy && now - svc.askedAt < 4000) return;
+      var turn = ++svc.turn;
+      svc.busy = true; svc.askedAt = now;
       (svc.direct ? svc.pollDirect() : svc.pollServer())
         .catch(function (e) { return { ok: false, error: 'Cannot reach ncSender' }; })
-        .then(function (r) { svc.busy = false; svc.reading = r || { ok: false, error: 'No data' }; svc.emit(); });
+        .then(function (r) { if (turn !== svc.turn) return; svc.busy = false; svc.gotAt = Date.now(); svc.reading = r || { ok: false, error: 'No data' }; svc.emit(); });
     };
 
-    svc.start = function () { if (!svc.timer) { svc.timer = setInterval(svc.tick, 500); svc.tick(); } };
+    svc.start = function () { if (!svc.timer) { svc.gotAt = Date.now(); svc.timer = setInterval(svc.tick, 500); svc.tick(); } };
     svc.stop = function () { if (svc.timer) { clearInterval(svc.timer); svc.timer = null; } };
     svc.subscribe = function (fn) { svc.listeners.push(fn); svc.start(); };
 
@@ -1045,7 +1051,7 @@
     sc.style.setProperty('--vg-air', key === 'red' ? '#e5484d' : key === 'yellow' ? '#f5b83d' : key === 'green' ? '#3fb950' : '#3fb950');
     var step = key === 'load' || key === 'off' ? 0 : key === 'green' ? 3 : 2;
     sceneStep = step; showSteps();
-    $('vg-scene-cap').textContent = !reading ? '' : key === 'off' ? 'No signal from the gauge' : key === 'load' ? 'Pump off: showing the full cycle' : key === 'green' ? 'Sheet held' : key === 'yellow' ? 'Almost there' : 'Too weak, check for leaks';
+    $('vg-scene-cap').textContent = !reading ? '' : key === 'off' ? (reading.noSensor ? 'No signal from the sensor' : 'No signal from the gauge') : key === 'load' ? 'Pump off: showing the full cycle' : key === 'green' ? 'Sheet held' : key === 'yellow' ? 'Almost there' : 'Too weak, check for leaks';
   }
 
   // The carriage and the spindle follow the real machine: X and Z from the
@@ -1197,9 +1203,10 @@
   var lastReading = null, sumGo = null, findOpen = false, seenOk = false;
   function renderSummary() {
     var r = lastReading, ok = !!(r && r.ok && typeof r.inHg === 'number');
-    if (ok) seenOk = true;
+    if (ok || (r && r.noSensor)) seenOk = true;
     var up = fw.last && fw.last.devices ? fw.last.devices.filter(function (d) { return d.state === 'available'; })[0] : null;
     var m = !r ? { k: '', t: 'Connecting to the gauge…', go: null }
+      : r.noSensor ? { k: 'bad', t: 'The sensor is not connected', go: null }
       : !ok ? { k: 'bad', t: "The gauge isn't answering", go: 'find' }
       : r.guard && r.guard.stopping ? { k: 'bad', t: 'Vacuum lost: stopping the job', go: null }
       : r.guard && r.guard.weak ? { k: 'warn', t: 'Vacuum below the minimum', go: null }
@@ -1387,7 +1394,7 @@
   $('vg-size').value = svc.cfg.miniSize;
   $('vg-size').addEventListener('change', function () {
     var size = Math.min(320, Math.max(140, parseInt($('vg-size').value, 10) || 230));
-    if (svc.panel) { savePanel({ miniSize: size, pinned: true }, 'Size saved'); return; }
+    if (svc.panel) { savePanel({ miniSize: size }, svc.cfg.pinned === false ? 'Size saved. The mini gauge is not pinned' : 'Size saved'); return; }
     svc.cfg.miniSize = size;
     try { localStorage.setItem('vacuumGaugeMiniSize', String(size)); } catch (e) {}
     if (!svc.mini) svc.pin(); else svc.applySize();
@@ -1401,7 +1408,7 @@
   $('vg-style').value = svc.miniStyle;
   $('vg-style').addEventListener('change', function () {
     svc.setStyle($('vg-style').value);
-    if (svc.panel) { savePanel({ miniStyle: svc.miniStyle, pinned: true }, 'Style saved'); return; }
+    if (svc.panel) { savePanel({ miniStyle: svc.miniStyle }, svc.cfg.pinned === false ? 'Style saved. The mini gauge is not pinned' : 'Style saved'); return; }
     if (!svc.mini) svc.pin();          // choosing a style shows the mini gauge
     $('vg-pin').textContent = 'Unpin mini gauge';
   });
@@ -1613,15 +1620,32 @@
   $('vg-zero').addEventListener('click', function () {
     if (!window.confirm('Zero the sensor now? Do this with the pump off and the hose open to air.')) return;
     say('Zeroing...');
-    var done = function (ok) { say(ok ? 'Zero sent' : 'Zero failed - is the pump off?'); };
+    var done = function (ok, why) {
+      if (ok) { say('Zeroed', 4000); return; }
+      say('Not zeroed: ' + (/not near zero/.test(why || '') ? 'the reading is not near zero. Turn the pump off and open the hose.' : why ? why + '.' : 'no reply from the gauge.'));
+    };
+    // ncSender asks the gauge; its answer comes a moment later.
+    var until = Date.now() + 6000;
+    var wait = function (r) {
+      var z = r && r.zero;
+      if (!r || !r.ok) return done(false, r && r.error);
+      if (!z) return done(false, 'the plugin did not say how it went');
+      if (z.state === 'ok') return done(true);
+      if (z.state === 'failed') return done(false, z.error);
+      if (Date.now() > until) return done(false);
+      setTimeout(function () { if (document.body.contains(root)) ask('zerostatus').then(wait); }, 300);
+    };
+    var ask = function (action) {
+      return fetch(apiBase() + '/api/plugins/' + PLUGIN_ID + '/request', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: action })
+      }).then(function (res) { return res.json(); }).catch(function () { return null; });
+    };
     if (svc.direct) {
       var target = deviceUrl(svc.cfg.device);
       if (!target) return done(false);
-      fetch(target.origin + '/api/zero', { method: 'POST' }).then(function (res) { done(res.ok); }).catch(function () { done(false); });
+      fetch(target.origin + '/api/zero', { method: 'POST' }).then(function (res) { return res.json().catch(function () { return {}; }).then(function (j) { done(res.ok, j && j.error); }); }).catch(function () { done(false); });
     } else {
-      fetch(apiBase() + '/api/plugins/' + PLUGIN_ID + '/request', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'zero' })
-      }).then(function (res) { return res.json(); }).then(function (r) { done(r && r.ok); }).catch(function () { done(false); });
+      ask('zero').then(wait);
     }
   });
   // ---- Update this plugin from its own window ---------------------------------------------

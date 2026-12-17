@@ -44,8 +44,9 @@
 #include <Preferences.h>
 #include <Wire.h>
 #include <esp_partition.h>
+#include <driver/gpio.h>
 
-#define FW_VERSION "1.11"
+#define FW_VERSION "1.12"
 #define OTA_KIND "gauge"
 
 // ---------------- settings you change ----------------
@@ -135,6 +136,12 @@ unsigned long restartAt = 0;
 float zeroOffsetKpa = 0.0;     // stored by /api/zero
 float filteredKpa = 0.0;       // before the zero offset
 float filteredVolts = 0.0;
+float lastRaw = 0.0;           // what the pin reads, 0-4095, before it is made into volts
+int deadSamples = 0;           // samples in a row without a sensor signal
+bool sensorLoose = false;      // nothing holds the pin: the wire or the plug is loose
+int looseChecks = 0;
+int pullSpread = 0;            // how far the pin follows the chip's own resistors, 0-4095
+unsigned long lastLooseMs = 0;
 bool haveSample = false;
 unsigned long lastSampleMs = 0;
 unsigned long lastLedMs = 0;
@@ -334,14 +341,57 @@ void climateStep() {
   }
 }
 
+// A sensor that is unplugged, broken or without power gives 0 V. The volts do
+// not show that on every chip: an ESP32 turns a dead 0 V into about 0.1 to
+// 0.14 V, which is the value of an almost full vacuum. So the untouched pin
+// value is looked at as well. The sensor itself never goes below 0.1 V.
+const float RAW_DEAD_BELOW = 4.0;      // of 4095
+const float VOLTS_DEAD_BELOW = 0.05;
+const int   DEAD_SAMPLES = 5;          // a quarter of a second
+
 float readVolts() {
-  uint32_t mv = 0;
-  for (int i = 0; i < 16; i++) mv += analogReadMilliVolts(pinSensor);
+  uint32_t mv = 0, raw = 0;
+  for (int i = 0; i < 16; i++) {
+    raw += analogRead(pinSensor);
+    mv += analogReadMilliVolts(pinSensor);
+  }
+  lastRaw = raw / 16.0;
   return (mv / 16.0) / 1000.0;
+}
+
+// A pin with nothing on it floats and can read as any vacuum. The chip's own
+// weak resistors (about 45 kOhm) pull it down and then up for a moment: a
+// sensor keeps its value, a loose wire follows. Pins without these resistors
+// (34 to 39 on an ESP32) never show as loose this way.
+const int LOOSE_SPREAD = 2500;         // of 4095
+const int LOOSE_CHECKS = 3;            // in a row, one a second
+
+void checkLoose() {
+  gpio_num_t pin = (gpio_num_t)pinSensor;
+  gpio_set_pull_mode(pin, GPIO_PULLDOWN_ONLY);
+  delayMicroseconds(500);
+  int low = analogRead(pinSensor);
+  gpio_set_pull_mode(pin, GPIO_PULLUP_ONLY);
+  delayMicroseconds(500);
+  int high = analogRead(pinSensor);
+  gpio_set_pull_mode(pin, GPIO_FLOATING);
+  delayMicroseconds(500);
+  pullSpread = high > low ? high - low : 0;
+  if (pullSpread < LOOSE_SPREAD) looseChecks = 0;
+  else if (looseChecks < LOOSE_CHECKS) looseChecks++;
+  sensorLoose = looseChecks >= LOOSE_CHECKS;
 }
 
 void sampleSensor() {
   float volts = readVolts();
+  if (sensorLoose || lastRaw < RAW_DEAD_BELOW || volts < VOLTS_DEAD_BELOW) {
+    // Not a reading, so it never moves the number shown. After a few in a row
+    // there is no reading any more, and the next good one starts afresh.
+    if (deadSamples < DEAD_SAMPLES) deadSamples++;
+    if (deadSamples >= DEAD_SAMPLES) haveSample = false;
+    return;
+  }
+  deadSamples = 0;
   float kpa = volts * KPA_PER_VOLT + KPA_AT_ZERO_VOLT;
   if (!haveSample) {
     filteredKpa = kpa;
@@ -357,8 +407,8 @@ void sampleSensor() {
 float currentKpa()  { return filteredKpa - zeroOffsetKpa; }
 float currentInHg() { return currentKpa() * INHG_PER_KPA; }
 
-// The sensor sends about 1.1 V at atmosphere. Far below 0.05 V means it is unplugged.
-bool sensorPresent() { return haveSample && filteredVolts > 0.05; }
+// The sensor sends about 1.1 V at atmosphere; see RAW_DEAD_BELOW for "no signal".
+bool sensorPresent() { return haveSample; }
 
 void addCors() {
   server.sendHeader("Access-Control-Allow-Origin", "*");
@@ -447,8 +497,14 @@ int displaysOn() {
 void handleVacuum() {
   addCors();
   if (server.hasArg("display")) noteDisplay(server.arg("display"));
+  // Who the gauge is and what it sees, also without a sensor: the ncSender
+  // plugin can then still name it and update it.
+  char who[300];
+  snprintf(who, sizeof(who),
+    "\"rssi\":%d,\"uptimeSec\":%lu,\"name\":\"%s\",\"ip\":\"%s\",\"fw\":\"" FW_VERSION "\",\"chip\":\"" CONFIG_IDF_TARGET "\",\"kind\":\"" OTA_KIND "\",\"ota\":1,\"sensorPin\":%d,\"raw\":%d,\"spread\":%d,\"displays\":%d,",
+    (int)WiFi.RSSI(), millis() / 1000UL, HOSTNAME, WiFi.localIP().toString().c_str(), pinSensor, (int)(lastRaw + 0.5), pullSpread, displaysOn());
   if (!sensorPresent()) {
-    server.send(503, "application/json", "{\"error\":\"sensor not connected\"}");
+    server.send(503, "application/json", String("{\"error\":\"sensor not connected\",") + who + "\"screens\":" + screensJson() + "}");
     return;
   }
   // "ip" lets the ncSender plugin talk to the gauge by address, so it does not
@@ -465,12 +521,10 @@ void handleVacuum() {
     }
     snprintf(climate, sizeof(climate), "\"tempC\":%.1f,\"humidity\":%.0f", t, h);
   }
-  char buf[460];
-  snprintf(buf, sizeof(buf),
-    "{\"inHg\":%.2f,\"kPa\":%.2f,\"volts\":%.3f,\"zeroOffsetKpa\":%.2f,\"rssi\":%d,\"uptimeSec\":%lu,\"name\":\"%s\",\"ip\":\"%s\",\"fw\":\"" FW_VERSION "\",\"chip\":\"" CONFIG_IDF_TARGET "\",\"kind\":\"" OTA_KIND "\",\"ota\":1,\"sensorPin\":%d,\"displays\":%d,%s,",
-    currentInHg(), currentKpa(), filteredVolts, zeroOffsetKpa, (int)WiFi.RSSI(), millis() / 1000UL, HOSTNAME,
-    WiFi.localIP().toString().c_str(), pinSensor, displaysOn(), climate);
-  server.send(200, "application/json", String(buf) + "\"screens\":" + screensJson() + "}");
+  char buf[160];
+  snprintf(buf, sizeof(buf), "{\"inHg\":%.2f,\"kPa\":%.2f,\"volts\":%.3f,\"zeroOffsetKpa\":%.2f,",
+    currentInHg(), currentKpa(), filteredVolts, zeroOffsetKpa);
+  server.send(200, "application/json", String(buf) + who + climate + ",\"screens\":" + screensJson() + "}");
 }
 
 // Same shape as an ESPHome sensor endpoint, for tools written for that build.
@@ -952,6 +1006,7 @@ void loop() {
 
   if (now - lastSampleMs >= 50) {
     lastSampleMs = now;
+    if (now - lastLooseMs >= 1000) { lastLooseMs = now; checkLoose(); }
     sampleSensor();
   }
 

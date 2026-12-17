@@ -12,9 +12,10 @@ TITLE = 'Vacuum Gauge for ncSender'
 PDF = 'Vacuum-Gauge-Guide.pdf'
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 STILL_AT = 0.7      # how far into an animation its still picture is taken
+STILL_OF = {'window-animation.gif': 0.15}   # the gauge itself, with the pump on
 
 CSS = """
-@page { size: A4; margin: 0; }
+@page { size: A4; margin: 16mm 15mm; }
 * { box-sizing: border-box; }
 body { font: 10.5pt/1.45 "Inter", "DejaVu Sans", Arial, sans-serif; color: #1c2430; margin: 0; }
 h1 { font-size: 24pt; margin: 0 0 4pt; }
@@ -48,7 +49,7 @@ def main():
         if src.lower().endswith('.gif'):
             out = os.path.join('docs', 'guide', 'img', os.path.splitext(os.path.basename(src))[0] + '.jpg')
             g = Image.open(path)
-            g.seek(min(g.n_frames - 1, int(g.n_frames * STILL_AT)))
+            g.seek(min(g.n_frames - 1, int(g.n_frames * STILL_OF.get(os.path.basename(src), STILL_AT))))
             g.convert('RGB').save(os.path.join(ROOT, out), quality=82, optimize=True)
             src = out
         return 'src="' + src + '"'

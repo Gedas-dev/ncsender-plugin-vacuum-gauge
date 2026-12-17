@@ -95,13 +95,22 @@ function hostProblem(host, what) {
   return '';
 }
 
+// The ncSender address may end in a port, for an ncSender that isn't on 8090:
+// the displays read "192.168.1.20:8091" as it is.
+function ncSenderProblem(text) {
+  const m = /^(.*?)(?::(\d{1,5}))?$/.exec(text);
+  if (m[2] !== undefined && (Number(m[2]) < 1 || Number(m[2]) > 65535)) return 'The port in the ncSender address is not valid. It is 1 to 65535.';
+  if (new TextEncoder().encode(text).length > 63) return 'The ncSender address is too long.';
+  return hostProblem(m[1], 'The ncSender address');
+}
+
 // The display has no phone setup, so the WiFi and the gauge address are needed.
 export function checkDisplaySettings(ssid, pass, gauge, ncsender) {
   if (!ssid) return 'Type the WiFi name. The display gets its WiFi only from this page.';
   const wifi = checkSettings(ssid, pass, '');
   if (wifi) return wifi;
   if (!gauge) return 'Type the gauge address, for example 192.168.1.50 or vac-gauge.local.';
-  return hostProblem(gauge, 'The gauge address') || (ncsender ? hostProblem(ncsender, 'The ncSender address') : '');
+  return hostProblem(gauge, 'The gauge address') || (ncsender ? ncSenderProblem(ncsender) : '');
 }
 
 // One flash sector (4096 bytes): "VDCFG3", id, six texts, checksum.
