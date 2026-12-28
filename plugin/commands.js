@@ -1020,6 +1020,8 @@ function vgRestore(now) {
   var k = st.get();
   if (!k || typeof k !== 'object' || k.v !== 1) return;
   VG_KEEP.text = JSON.stringify(k);
+  // ncSender's own port, as its pages told it: without it a restart in the middle of a stop could not ask whether the machine is homed.
+  if (typeof k.port === 'number' && k.port > 0 && k.port < 65536 && Math.floor(k.port) === k.port) VG.port = k.port;
   if (typeof k.ip === 'string' && k.device === (VG.cfg ? VG.cfg.device : '')) VG.ip = vgPrivateIp(k.ip);
   var s = k.seq;
   if (s && typeof s.startedAt === 'number' && now >= s.startedAt && now - s.startedAt < VG_KEEP_SEQ_MS) {
@@ -1040,7 +1042,7 @@ function vgKeep() {
   var st = vgStorage();
   if (!st) return;
   var s = VG.seq, job = vgJobNow();
-  var k = { v: 1, device: VG.cfg ? VG.cfg.device : '', ip: VG.ip,
+  var k = { v: 1, device: VG.cfg ? VG.cfg.device : '', ip: VG.ip, port: VG.port,
     job: job && VG.prevJob ? VG.prevJob : '', acted: VG.actedThisEpisode, offline: VG.offlineNoticed,
     auto: job ? { startAt: VG.auto.startAt, armed: VG.auto.armed, noticed: VG.auto.noticed } : null,
     seq: s ? { startedAt: s.startedAt, line: s.line, details: s.details, m5Sent: !!s.m5Sent, jobEnded: !!s.jobEnded } : null };

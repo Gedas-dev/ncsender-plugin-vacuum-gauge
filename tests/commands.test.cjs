@@ -1122,6 +1122,18 @@ test('what was kept ends with the job: the next clamp job is not checked', () =>
   eq(k.sent, []);
 });
 
+test('ncSender on another port: a restart in the middle of a stop still asks the right port whether the machine is homed', () => {
+  const w = reloadWorld();
+  w.ask({ port: 8123 }); w.pass(2000); job(w, 'running'); w.pass(5000);
+  w.reply = weak; w.pass(3000); job(w, 'stopped', 'Idle'); w.pass(1000);
+  w.load({ miniStyle: 'dial' });
+  const asked = [], old = w.answer; w.answer = () => { w.q.forEach(([q]) => { if (/127\.0\.0\.1/.test(q.url)) asked.push(q.url); }); old(); };
+  w.pass(20000);
+  ok(asked.some((u) => /:8123\/api\/server-state$/.test(u)), 'asked ' + asked.join(' '));
+  ok(!asked.some((u) => /:8090\//.test(u)), 'never the default port: ' + asked.join(' '));
+  for (const bad of ['8123', 0, 70000, 1.5, null]) { const v = reloadWorld({}, { stored: JSON.stringify({ v: 1, device: '192.168.1.50', port: bad }) }); v.pass(500); eq(v.run('VG.port'), 8090, 'nonsense in the storage: ' + bad); }
+});
+
 test('the private storage is written a few times per job, and is not needed', () => {
   const w = reloadWorld({ checkWhen: 'auto' });
   w.pass(5000); job(w, 'running'); w.pass(3600000); job(w, 'idle', 'Idle'); w.pass(60000);

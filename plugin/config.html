@@ -976,13 +976,6 @@
     $('vg-mode-note').style.display = note ? '' : 'none';
   }
 
-  function dur(sec) {
-    if (sec === null || sec === undefined) return '?';
-    if (sec < 90) return Math.round(sec) + ' s';
-    if (sec < 5400) return Math.round(sec / 60) + ' min';
-    return (Math.round(sec / 360) / 10) + ' h';
-  }
-
   // Connection health: tells a restarting gauge (power) from weak WiFi from a
   // name lookup problem, which all look the same on the dial.
   function diagHtml(d, cfg) {
